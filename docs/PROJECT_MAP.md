@@ -123,6 +123,7 @@ Most build errors here ("Unresolved reference", "Cannot access class … check y
 | `account/Account.kt` | The optional account: `Profile`, `AvatarColor`, `Privacy` / `FindableBy`, `AccountState` (Unavailable, SignedOut, NeedsProfile, SignedIn), `AccountError` |
 | `account/UsernameRules.kt` | `UsernameRules` (clean, the problems a username can have) and `EmailRules` |
 | `account/AccountRepository.kt` | The account interface the screens use; implemented in `core:sync` |
+| `account/SignInLink.kt` | `sunup://login`, the address the sign-in email's link opens (also in Android's manifest, iOS's Info.plist and Supabase's Redirect URLs) |
 | `wakeup/WakeAlarm.kt` | An alarm as the user sets it up (deck, `WakeMode`, label); `TEST_ALARM_ID` (onboarding's test ring) |
 | `settings/AppSettingsRepository.kt` | Small app settings: whether onboarding is done, the "You're up!" weather and calendar switches |
 | `morning/MorningInfo.kt` | "You're up!" extras: `WeatherToday`, `WeatherCondition`, `CalendarEvent`, the `WeatherSource` / `CalendarSource` interfaces, `MorningInfoSettings` |
@@ -216,7 +217,7 @@ The only module that knows Supabase. Never on the ring path: Koin creates it laz
 | `SyncModule.kt` | Koin `syncModule`: `AccountRepository` is the Supabase one, or `UnavailableAccountRepository` without keys |
 | `account/SupabaseAccountRepository.kt` | Email code sign-in, the profile row, username check, privacy, sign out, delete; keeps a copy of the profile with the session for offline starts |
 | `account/ProfileRow.kt` | The `profiles` row and its mapping to `Profile` |
-| `account/AccountErrors.kt` | `accountErrorFor` (Supabase's codes → `AccountError`), `accountState` |
+| `account/AccountErrors.kt` | `accountErrorFor` (Supabase's codes → `AccountError`), `linkError` (why a sign-in link didn't work), `accountState` |
 | `account/UnavailableAccountRepository.kt` | For builds without Supabase keys: no account features, no network |
 | `androidMain/AndroidManifest.xml` | The `INTERNET` permission |
 | `supabase/migrations/*.sql` (repo root) | The database: `profiles`, its Row Level Security, `username_available` |
@@ -236,7 +237,7 @@ The only module that knows Supabase. Never on the ring path: Koin creates it laz
 
 | File | What's in it |
 |---|---|
-| `presentation/SignInViewModel.kt` / `SignInScreens.kt` | `SignInRoot`: what an account gives (M2), the email (K3), the 6-digit code (K4); `AccountFrame` (scrolling content, buttons at the bottom) |
+| `presentation/SignInViewModel.kt` / `SignInScreens.kt` | `SignInRoot`: what an account gives (M2), the email (K3), then "check your email": tap the link (now, `CONFIRM_BY_LINK`) or the 6-digit code (K4, later); `AccountFrame` (scrolling content, buttons at the bottom) |
 | `presentation/ProfileSetupViewModel.kt` / `ProfileSetupScreen.kt` | `ProfileSetupRoot` (M3): name, @username checked while typing, avatar colour; also "Edit profile" |
 | `presentation/YouViewModel.kt` / `YouScreen.kt` | `YouRoot` (M4): profile, streak and sunrises, sign out, the delete panel (K6). `PrivacyViewModel` / `PrivacyRoot` (M6): who can reach me |
 | `presentation/AccountText.kt` | Error and username-problem texts, avatar colours, `AccountMessage` (a problem) and `AccountNotice` (good news) |
@@ -314,13 +315,13 @@ Saving goes through `AlarmService` in `core:alarm`.
 | File | What's in it |
 |---|---|
 | `androidApp/.../SunupApplication.kt` | Starts Koin with every module (also runs before first unlock) |
-| `androidApp/.../MainActivity.kt` | Shows `App()`; opens the ringing screen while an alarm rings, and for Home's preview |
+| `androidApp/.../MainActivity.kt` | Shows `App()`; opens the ringing screen while an alarm rings, and for Home's preview; hands the sign-in email's link (`sunup://login`) to the account |
 | `androidApp/.../alarm/AlarmRingingActivity.kt` | Shows `WakeUpRoot` over the lock screen; also opens Preview all games and Home's preview of one alarm |
 | `androidApp/.../alarm/AlarmTestBench.kt` | Temporary debug panel: permissions, sample decks, modes, test alarms, ring log |
-| `androidApp/src/main/AndroidManifest.xml` | Activities |
+| `androidApp/src/main/AndroidManifest.xml` | Activities; `MainActivity` also opens for `sunup://login` (the sign-in link) |
 | `shared/.../App.kt` | Root composable and navigation: onboarding on first run (otherwise Home), the Alarm (Home), Decks and Progress tabs with the bottom bar, every inner screen, the test bench. `from(entry)`: a screen that's no longer in front ignores taps (no double opens). `tabEnter` / `tabExit`: tab to tab is a 120 ms fade, not the page slide |
 | `shared/.../MainViewController.kt` | iOS entry into Compose: the app, with the morning flow on top when one is open (its own ViewModel store per morning) |
-| `shared/src/iosMain/.../ios/IosApp.kt` | `startSunup(alarmKit, sound)`: iOS Koin (engine, database, settings, the features), then registers every alarm with AlarmKit again |
+| `shared/src/iosMain/.../ios/IosApp.kt` | `startSunup(alarmKit, sound)`: iOS Koin (engine, database, settings, the features), then registers every alarm with AlarmKit again; `openSignInLink` for the sign-in email's link |
 | `shared/src/iosMain/.../ios/AlarmKitBridge.kt` | The Swift-facing interface to AlarmKit (plain types) |
 | `shared/src/iosMain/.../ios/IosPlatformAlarmClock.kt` | The engine's `PlatformAlarmClock` on iOS: one-off and weekly alarms, and the "stop follow-ups": five set ahead, 3 minutes apart; set again from now on every dismissal (30 seconds apart after Stop, 3 minutes after "Wake up with Pip") |
 | `shared/src/iosMain/.../ios/IosMorning.kt` | Which morning is open (from "Wake up with Pip" or Home's preview); starts Sunup's own sound for a real alarm; once the card is answered, stops it and cancels the stop follow-ups; `stopped` and `wakingUp` set the follow-ups again when Apple's Stop or "Wake up with Pip" is used |
@@ -331,7 +332,7 @@ Saving goes through `AlarmService` in `core:alarm`.
 | `core:data/iosMain/MorningInfoModule.ios.kt` | iOS `morningInfoModule` (the two above) |
 | `feature:alarms:presentation/iosMain/MorningPermissions.ios.kt` | Apple's location and calendar prompts behind Home's "On You're up!" switches |
 | `core:alarm/iosMain/IosAlarmAuthorization.kt` | AlarmKit allowed? / ask: filled in at start-up, read by onboarding |
-| `iosApp/iosApp/iOSApp.swift` | `SunupStartup.run()` (calls `startSunup` once with the AlarmKit bridge and the sound player), then shows Compose |
+| `iosApp/iosApp/iOSApp.swift` | `SunupStartup.run()` (calls `startSunup` once with the AlarmKit bridge and the sound player), then shows Compose; `onOpenURL` passes the sign-in link on (the `sunup` scheme is in `Info.plist`) |
 | `iosApp/iosApp/StopAlarmIntent.swift` | The App Intent behind Apple's Stop: tells Kotlin, which sets the alarm to come back 30 seconds from now |
 | `iosApp/iosApp/MorningSoundPlayer.swift` | Sunup's own alarm sound after "Wake up with Pip": a chime made in code, heard in silent mode, soft to loud, rings again when Sunup comes back on screen; keeps the phone's volume up while it rings (hidden `MPVolumeView` slider) and puts it back after |
 | `iosApp/iosApp/AlarmKitBridgeImpl.swift` | AlarmKit in Swift: authorization, fixed and weekly schedules, Apple's alarm screen with "Wake up with Pip", stable UUIDs from Sunup's ids |

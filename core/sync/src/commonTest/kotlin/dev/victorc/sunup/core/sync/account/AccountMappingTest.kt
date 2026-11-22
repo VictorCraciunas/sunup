@@ -2,12 +2,16 @@ package dev.victorc.sunup.core.sync.account
 
 import assertk.assertThat
 import assertk.assertions.isEqualTo
+import assertk.assertions.isFalse
+import assertk.assertions.isNull
+import assertk.assertions.isTrue
 import dev.victorc.sunup.core.domain.account.AccountError
 import dev.victorc.sunup.core.domain.account.AccountState
 import dev.victorc.sunup.core.domain.account.AvatarColor
 import dev.victorc.sunup.core.domain.account.FindableBy
 import dev.victorc.sunup.core.domain.account.Privacy
 import dev.victorc.sunup.core.domain.account.Profile
+import dev.victorc.sunup.core.domain.account.SignInLink
 import kotlin.test.Test
 
 class ProfileRowTest {
@@ -82,6 +86,12 @@ class AccountErrorsTest {
     }
 
     @Test
+    fun anEmailTheSenderMayNotWriteToHasItsOwnError() {
+        // Supabase's built-in sender only writes to the project's own team.
+        assertThat(accountErrorFor("email_address_not_authorized", 400, noInternet = false)).isEqualTo(AccountError.EMAIL_NOT_ALLOWED)
+    }
+
+    @Test
     fun mapsNotSignedIn() {
         assertThat(accountErrorFor(null, 401, noInternet = false)).isEqualTo(AccountError.NOT_SIGNED_IN)
     }
@@ -96,6 +106,39 @@ class AccountErrorsTest {
     fun anythingElseIsUnknown() {
         assertThat(accountErrorFor("something_new", 500, noInternet = false)).isEqualTo(AccountError.UNKNOWN)
         assertThat(accountErrorFor(null, null, noInternet = false)).isEqualTo(AccountError.UNKNOWN)
+    }
+}
+
+class SignInLinkTest {
+
+    @Test
+    fun knowsItsOwnLinks() {
+        assertThat(SignInLink.matches("sunup://login#access_token=a")).isTrue()
+        assertThat(SignInLink.matches("sunup://login")).isTrue()
+        assertThat(SignInLink.matches("https://example.com/login")).isFalse()
+        assertThat(SignInLink.matches("sunup://other")).isFalse()
+    }
+
+    @Test
+    fun readsTheReasonFromAnExpiredLink() {
+        val link = "sunup://login#error=access_denied&error_code=otp_expired&error_description=Email+link+is+invalid+or+has+expired"
+        assertThat(linkError(link)).isEqualTo(AccountError.CODE_EXPIRED)
+    }
+
+    @Test
+    fun anotherReasonIsUnknown() {
+        assertThat(linkError("sunup://login?error=server_error&error_description=x")).isEqualTo(AccountError.UNKNOWN)
+    }
+
+    @Test
+    fun aGoodLinkHasNoError() {
+        assertThat(linkError("sunup://login#access_token=a.b.c&expires_in=3600&refresh_token=r&token_type=bearer&type=magiclink")).isNull()
+        assertThat(linkError("sunup://login")).isNull()
+    }
+
+    @Test
+    fun readsWhatComesAfterTheQuestionMarkAndAfterTheHash() {
+        assertThat(linkParameters("sunup://login?code=abc#type=signup")).isEqualTo(mapOf("code" to "abc", "type" to "signup"))
     }
 }
 

@@ -9,11 +9,13 @@ import dev.victorc.sunup.core.domain.account.AvatarColor
 import dev.victorc.sunup.core.domain.account.EmailRules
 import dev.victorc.sunup.core.domain.account.Privacy
 import dev.victorc.sunup.core.domain.account.Profile
+import dev.victorc.sunup.core.domain.account.SignInLink
 import dev.victorc.sunup.core.domain.account.UsernameRules
 import io.github.jan.supabase.SupabaseClient
 import io.github.jan.supabase.auth.OtpType
 import io.github.jan.supabase.auth.SignOutScope
 import io.github.jan.supabase.auth.auth
+import io.github.jan.supabase.auth.parseSessionFromUrl
 import io.github.jan.supabase.auth.providers.builtin.OTP
 import io.github.jan.supabase.auth.status.SessionStatus
 import io.github.jan.supabase.auth.user.UserInfo
@@ -50,6 +52,9 @@ internal class SupabaseAccountRepository(
     private val _state = MutableStateFlow<AccountState>(AccountState.SignedOut)
     override val state: StateFlow<AccountState> = _state.asStateFlow()
 
+    private val _linkProblem = MutableStateFlow<AccountError?>(null)
+    override val linkProblem: StateFlow<AccountError?> = _linkProblem.asStateFlow()
+
     /** One read or write of the profile at a time, so the last one is the one shown. */
     private val profileLock = Mutex()
 
@@ -77,6 +82,8 @@ internal class SupabaseAccountRepository(
     override suspend fun sendCode(email: String): EmptyResult<AccountError> {
         val address = email.trim()
         if (!EmailRules.looksValid(address)) return Result.Error(AccountError.INVALID_EMAIL)
+        _linkProblem.value = null
+        // The email's link comes back to "sunup://login" (set where the client is made).
         return attempt {
             client.auth.signInWith(OTP) {
                 this.email = address
@@ -99,6 +106,32 @@ internal class SupabaseAccountRepository(
         val user = client.auth.currentUserOrNull() ?: return Result.Error(noUser())
         val problem = refresh(user)
         return if (problem != null && _state.value == AccountState.SignedOut) Result.Error(problem) else Result.Success(Unit)
+    }
+
+    override fun openSignInLink(link: String) {
+        if (!SignInLink.matches(link)) return
+        scope.launch {
+            _linkProblem.value = null
+            val result = signInFromLink(link)
+            if (result is Result.Error) _linkProblem.value = result.error
+        }
+    }
+
+    /** The link carries the signed-in session after its "#"; this takes it over and loads the profile. */
+    private suspend fun signInFromLink(link: String): EmptyResult<AccountError> {
+        linkError(link)?.let { return Result.Error(it) }
+        return try {
+            val session = client.auth.parseSessionFromUrl(link)
+            val user = client.auth.retrieveUser(session.accessToken)
+            client.auth.importSession(session.copy(user = user))
+            val problem = refresh(user)
+            if (problem != null && _state.value == AccountState.SignedOut) Result.Error(problem) else Result.Success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            // Not a sign-in link after all (no session in it), or the server said no.
+            Result.Error(e.toAccountError())
+        }
     }
 
     override suspend fun isUsernameFree(username: String): Result<Boolean, AccountError> {

@@ -35,9 +35,21 @@ After running it, **Table Editor** shows `profiles` and does not mark it "Unrest
 
 A quick check in the SQL Editor: `select public.username_available('some.name');` answers `true` while nobody has that username.
 
-## 3. Sign-in with an email code
+## 3. Sign-in by email
 
-Sunup signs people in with a 6-digit code sent by email, no password.
+Sunup signs people in by email, no password. There are two ways to confirm the email, and the app has both:
+
+- **Now: the link.** Supabase's built-in email has a link. Tapping it on the phone opens Sunup, signed in. Needs the **Redirect URLs** step below, nothing else.
+- **Before real users: the 6-digit code.** Needs your own email sender (section 5) and the email texts further down. Then change `CONFIRM_BY_LINK` to `false` in `feature/account/.../SignInViewModel.kt`; the code page is already built.
+
+**Authentication → URL Configuration** (for the link)
+- **Redirect URLs**: add `sunup://login`. Without it the link ends on a page that doesn't exist instead of opening the app.
+- **Site URL**: set it to `sunup://login` too.
+
+While the link is used with Supabase's built-in sender:
+- Emails only go to the email addresses of this Supabase organization's members (your own, plus anyone invited under **Organization → Team**). Any other address gets "Sunup can't send emails to this address yet".
+- About 2 emails an hour for the whole project. Once signed in, stay signed in.
+- Open the email **on the phone that has the app**; the link works once.
 
 **Authentication → Sign In / Providers → Email**
 - Email provider: **on**
@@ -48,7 +60,7 @@ Sunup signs people in with a 6-digit code sent by email, no password.
 
 **Authentication → Sign In / Providers → Anonymous sign-ins**: **off**. An anonymous visitor would count as signed in and could create a profile.
 
-**First set up your own email sender (section 5).** Since June 2026 a new project on the Free plan can't change the email texts while it uses Supabase's built-in sender ("Set up custom SMTP to edit templates"). The built-in text only has a link, and Sunup needs the code, so sign-in doesn't work until this is done.
+**For the 6-digit code: first set up your own email sender (section 5).** Since June 2026 a new project on the Free plan can't change the email texts while it uses Supabase's built-in sender ("Set up custom SMTP to edit templates"). The built-in text only has a link, and Sunup needs the code, so sign-in doesn't work until this is done.
 
 **Authentication → Emails → Templates**: put the code in both of these, because a first-time sign-in uses "Confirm signup" and later ones use "Magic Link":
 

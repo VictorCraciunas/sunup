@@ -103,10 +103,11 @@ Planned 2026-11-21. Each milestone gets its own branch, a short design note firs
 "Don't lose my decks and streak when I change phones." One device per person; no live sync between phones.
 Decided 2026-11-22: a normal account with a profile (mockup row M), not backup only; email code first, Apple and Google once the paid Apple Developer account exists; a username is required. Design and plans: `docs/superpowers/`. Work happens on `supabase-integration` (a branch per feature off it), merged into `main` when everything works. Server setup: [docs/SUPABASE.md](docs/SUPABASE.md).
 - [x] Supabase project created (2026-11-22, Free plan, West EU)
-- [x] (untested) `supabase-kt` in a new `:core:sync` module, keys from `local.properties`
-- [x] (untested) Sign in with an email code; profile with name, @username and avatar colour; You; who can reach me; sign out (mockups M1 to M4, M6, K3, K4)
+- [x] `supabase-kt` in a new `:core:sync` module, keys from `local.properties`
+- [x] Sign in by email; profile with name, @username and avatar colour; You; who can reach me; sign out (mockups M1 to M4, M6, K3, K4). Tested by the user on 2026-11-22 with the link; the 6-digit code page is built but not tried yet
 - [ ] Apple and Google sign-in (needs the paid Apple Developer account and Google's keys)
-- [ ] **Open, blocks testing sign-in:** a way to sign in on this project. Since June 2026 a Free Supabase project can't put the code in its emails without its own email sender, so the email-code sign-in can't finish yet (the table and the code settings are done; details in `docs/SUPABASE.md`, section 5). Put aside on 2026-11-22. Ways out: a domain plus a sender (for example Resend; needed before real users anyway), a test-only email-and-password sign-in in debug builds (accounts made in the dashboard; best for testing friends), or signing in by the link in the default email (one address, 2 emails an hour)
+- [x] For now, sign in by tapping the link in Supabase's built-in email (`sunup://login` opens the app; `CONFIRM_BY_LINK` in `SignInViewModel.kt`). Only the Supabase organization's own email addresses receive it, about 2 emails an hour
+- [ ] Before real users: a domain and an email sender (for example Resend), the code in the email texts, then `CONFIRM_BY_LINK = false` (the 6-digit code page is built; commit 728ce71 is the code-only version). Since June 2026 a Free Supabase project can't change its email texts without its own sender; details in `docs/SUPABASE.md`, sections 3 and 5
 - [ ] Tables mirroring Room's (decks, cards, alarms, review states, mornings), each row with the user's id; row-level security so people only see their own rows
 - [ ] Back up rows changed since the last upload (`updatedAt`, deletions through `deletedAt`), in the background, never while an alarm rings
 - [ ] Restore on a new phone: sign in, download, then set every alarm again through `AlarmService.save`

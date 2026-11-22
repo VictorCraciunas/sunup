@@ -102,7 +102,7 @@ fun SignInScreen(state: SignInState, onAction: (SignInAction) -> Unit) {
     when (state.step) {
         SignInStep.JOIN -> JoinStep(onAction)
         SignInStep.EMAIL -> EmailStep(state, onAction)
-        SignInStep.CODE -> CodeStep(state, onAction)
+        SignInStep.CODE -> if (CONFIRM_BY_LINK) LinkStep(state, onAction) else CodeStep(state, onAction)
     }
 }
 
@@ -208,7 +208,7 @@ private fun EmailStep(state: SignInState, onAction: (SignInAction) -> Unit) {
                 modifier = Modifier.fillMaxWidth(),
             )
             SunupButton(
-                text = if (state.busy) "Sending…" else "Send code",
+                text = if (state.busy) "Sending…" else if (CONFIRM_BY_LINK) "Send link" else "Send code",
                 onClick = { onAction(SignInAction.OnSendCode) },
                 enabled = !state.busy,
             )
@@ -242,10 +242,63 @@ private fun EmailStep(state: SignInState, onAction: (SignInAction) -> Unit) {
                 modifier = Modifier.fillMaxWidth(),
             )
             Text(
-                "We'll send you a 6-digit code. No password to remember.",
+                if (CONFIRM_BY_LINK) "We'll email you a link to tap. No password to remember." else "We'll send you a 6-digit code. No password to remember.",
                 style = SunupTheme.typography.bodySmall,
                 color = colors.inkMuted,
             )
+        }
+    }
+}
+
+/**
+ * "Check your email", while the email carries a link ([CONFIRM_BY_LINK]): nothing to type.
+ * Tapping the link opens Sunup again, the account signs in, and this screen moves on by itself.
+ */
+@Composable
+private fun LinkStep(state: SignInState, onAction: (SignInAction) -> Unit) {
+    val colors = SunupTheme.colors
+    AccountFrame(
+        bottom = {
+            Text(
+                "No email? Check spam, or wait a minute and send it again.",
+                style = SunupTheme.typography.bodySmall,
+                color = colors.inkMuted,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        },
+    ) {
+        SunupTopBar(title = "Check your email", onBack = { onAction(SignInAction.OnBack) })
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .riseIn(0),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(SunupTheme.spacing.sm),
+        ) {
+            Pip(mood = PipMood.AWAKE, size = SunupTheme.sizes.pipHero * 0.5f)
+            Text(
+                "We sent an email to ${state.email.trim()}.",
+                style = SunupTheme.typography.title,
+                color = colors.ink,
+                textAlign = TextAlign.Center,
+            )
+            Text(
+                "Open it on this phone and tap the link in it. Sunup opens again and you're signed in.",
+                style = SunupTheme.typography.body,
+                color = colors.inkMuted,
+                textAlign = TextAlign.Center,
+            )
+        }
+        state.message?.let { AccountMessage(it) }
+        state.notice?.let { AccountNotice(it) }
+        Column {
+            SunupTextButton(
+                text = if (state.canResendInSeconds > 0) "Send again in ${state.canResendInSeconds} s" else "Send again",
+                onClick = { onAction(SignInAction.OnResend) },
+                modifier = Modifier.alpha(if (state.canResendInSeconds > 0) 0.5f else 1f),
+            )
+            SunupTextButton(text = "Change email", onClick = { onAction(SignInAction.OnChangeEmail) })
         }
     }
 }

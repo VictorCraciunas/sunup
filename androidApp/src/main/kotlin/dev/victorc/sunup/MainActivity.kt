@@ -18,6 +18,8 @@ import dev.victorc.sunup.core.alarm.AlarmStore
 import dev.victorc.sunup.core.alarm.RingingState
 import dev.victorc.sunup.core.data.GeoDeckSeeder
 import dev.victorc.sunup.core.data.SampleDeckSeeder
+import dev.victorc.sunup.core.domain.account.AccountRepository
+import dev.victorc.sunup.core.domain.account.SignInLink
 import dev.victorc.sunup.core.domain.learning.DeckRepository
 import dev.victorc.sunup.core.geo.GeoAtlasSource
 import dev.victorc.sunup.core.domain.wakeup.WakeAlarmRepository
@@ -34,9 +36,26 @@ class MainActivity : ComponentActivity() {
     private val atlasSource: GeoAtlasSource by inject()
     private val decks: DeckRepository by inject()
 
+    // Only asked for when a sign-in link arrives: the account is never part of starting the app.
+    private val account: AccountRepository by inject()
+
+    /** Opened by the sign-in link while the app was already open. */
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        openSignInLink(intent)
+    }
+
+    /** The link in the sign-in email ("sunup://login#…") signs the account in. */
+    private fun openSignInLink(intent: Intent?) {
+        val link = intent?.dataString ?: return
+        if (SignInLink.matches(link)) account.openSignInLink(link)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
+        // Opened by the sign-in link while the app was closed. Not again when Android rebuilds the screen.
+        if (savedInstanceState == null) openSignInLink(intent)
 
         setContent {
             // Whenever the app is open while an alarm rings, show the ringing screen. This is also the

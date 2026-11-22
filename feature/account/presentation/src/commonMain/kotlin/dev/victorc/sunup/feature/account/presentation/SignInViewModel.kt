@@ -13,6 +13,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.launchIn
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -59,7 +61,18 @@ const val CODE_LENGTH = 6
 /** How long before another code can be asked for (Supabase allows one a minute). */
 internal const val RESEND_WAIT_SECONDS = 60
 
-internal const val NEW_CODE_SENT = "We sent a new code."
+/**
+ * How the sign-in email is confirmed.
+ *
+ * true: by tapping the link in it, which opens Sunup again. This is what Supabase's built-in
+ * email offers, and it is used while the project has no email sender of its own.
+ * false: by typing the 6-digit code from it. Needs the sender and the email texts from
+ * docs/SUPABASE.md (sections 3 and 5). The code page and everything behind it stay in place,
+ * so going back to the code is changing this one word.
+ */
+internal const val CONFIRM_BY_LINK = true
+
+internal val SENT_AGAIN = if (CONFIRM_BY_LINK) "We sent a new email." else "We sent a new code."
 
 class SignInViewModel(private val account: AccountRepository) : ViewModel() {
 
@@ -73,6 +86,27 @@ class SignInViewModel(private val account: AccountRepository) : ViewModel() {
 
     /** The email the last code went to. */
     private var sentTo: String? = null
+
+    /** "Signed in" has been said: it is said once, whichever way it happened. */
+    private var finished = false
+
+    init {
+        // Signed in while this screen is open: by the code typed here, or by the link in the
+        // email, which opens the app from outside. Either way, on to the profile or to You.
+        account.state
+            .onEach { now -> if (now is AccountState.NeedsProfile || now is AccountState.SignedIn) finish(now) }
+            .launchIn(viewModelScope)
+        // The link didn't work (expired, used twice): say so here.
+        account.linkProblem
+            .onEach { problem -> if (problem != null) _state.update { it.copy(busy = false, message = problem.linkMessage()) } }
+            .launchIn(viewModelScope)
+    }
+
+    private fun finish(now: AccountState) {
+        if (finished) return
+        finished = true
+        viewModelScope.launch { _events.send(SignInEvent.SignedIn(needsProfile = now is AccountState.NeedsProfile)) }
+    }
 
     fun onAction(action: SignInAction) {
         when (action) {
@@ -130,7 +164,7 @@ class SignInViewModel(private val account: AccountRepository) : ViewModel() {
                             code = "",
                             busy = false,
                             message = null,
-                            notice = if (resend) NEW_CODE_SENT else null,
+                            notice = if (resend) SENT_AGAIN else null,
                         )
                     }
                     startCountdown()
@@ -161,7 +195,7 @@ class SignInViewModel(private val account: AccountRepository) : ViewModel() {
             when (val result = account.verifyCode(current.email.trim(), current.code)) {
                 is Result.Success -> {
                     _state.update { it.copy(busy = false) }
-                    _events.send(SignInEvent.SignedIn(needsProfile = account.state.value is AccountState.NeedsProfile))
+                    finish(account.state.value)
                 }
                 // The email stays; the code is typed again.
                 is Result.Error -> _state.update { it.copy(busy = false, code = "", message = result.error.message()) }

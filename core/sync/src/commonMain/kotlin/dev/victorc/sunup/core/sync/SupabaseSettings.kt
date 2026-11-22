@@ -1,5 +1,6 @@
 package dev.victorc.sunup.core.sync
 
+import dev.victorc.sunup.core.domain.account.SignInLink
 import io.github.jan.supabase.SupabaseClient
 import io.github.jan.supabase.auth.Auth
 import io.github.jan.supabase.createSupabaseClient
@@ -36,7 +37,11 @@ internal fun createSupabase(settings: SupabaseSettings): SupabaseClient? {
     if (!settings.isConfigured) return null
     return try {
         createSupabaseClient(supabaseUrl = settings.url, supabaseKey = settings.publishableKey) {
-            install(Auth)
+            install(Auth) {
+                // The link in the sign-in email comes back to the app at "sunup://login".
+                scheme = SignInLink.SCHEME
+                host = SignInLink.HOST
+            }
             install(Postgrest)
             install(Functions)
         }

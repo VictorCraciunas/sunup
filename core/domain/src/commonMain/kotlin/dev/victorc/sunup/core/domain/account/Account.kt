@@ -46,6 +46,9 @@ enum class AccountError : Error {
     CODE_EXPIRED,
     /** Too many emails or attempts in a short time. */
     TOO_MANY_TRIES,
+
+    /** The email sender may not write to this address (Supabase's built-in one only writes to the project's team). */
+    EMAIL_NOT_ALLOWED,
     USERNAME_TAKEN,
     NOT_SIGNED_IN,
     UNKNOWN,

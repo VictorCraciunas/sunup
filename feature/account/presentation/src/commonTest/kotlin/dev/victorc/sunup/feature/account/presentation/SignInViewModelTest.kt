@@ -184,7 +184,7 @@ class SignInViewModelTest {
         runCurrent()
         viewModel.onAction(SignInAction.OnResend)
         runCurrent()
-        assertThat(viewModel.state.value.notice).isEqualTo(NEW_CODE_SENT)
+        assertThat(viewModel.state.value.notice).isEqualTo(SENT_AGAIN)
         assertThat(viewModel.state.value.message).isNull()
 
         // Typing the code puts it away.
@@ -259,6 +259,48 @@ class SignInViewModelTest {
         val viewModel = SignInViewModel(account)
         viewModel.onAction(SignInAction.OnRestore(SignInStep.CODE, ""))
         assertThat(viewModel.state.value.step).isEqualTo(SignInStep.EMAIL)
+    }
+
+    @Test
+    fun theLinkInTheEmailFinishesSignIn() = runTest(dispatcher) {
+        val viewModel = viewModelAtEmail()
+        viewModel.onAction(SignInAction.OnSendCode)
+        runCurrent()
+        viewModel.events.test {
+            // The phone opened Sunup from the email's link, and the account signed in by itself.
+            account.state.value = AccountState.NeedsProfile(userId = "u1", email = "you@example.com")
+            runCurrent()
+            assertThat(awaitItem()).isEqualTo(SignInEvent.SignedIn(needsProfile = true))
+        }
+    }
+
+    @Test
+    fun signedInIsSaidOnlyOnce() = runTest(dispatcher) {
+        val viewModel = viewModelAtEmail()
+        viewModel.events.test {
+            viewModel.onAction(SignInAction.OnSendCode)
+            runCurrent()
+            viewModel.onAction(SignInAction.OnCode("123456"))
+            runCurrent()
+            assertThat(awaitItem()).isEqualTo(SignInEvent.SignedIn(needsProfile = true))
+
+            account.state.value = AccountState.SignedIn(Profile("u1", "Alex", "alex", AvatarColor.SUN), "you@example.com")
+            runCurrent()
+            expectNoEvents()
+        }
+    }
+
+    @Test
+    fun anExpiredLinkSaysSo() = runTest(dispatcher) {
+        val viewModel = viewModelAtEmail()
+        viewModel.onAction(SignInAction.OnSendCode)
+        runCurrent()
+
+        account.linkProblem.value = AccountError.CODE_EXPIRED
+        runCurrent()
+        assertThat(viewModel.state.value.message).isEqualTo(AccountError.CODE_EXPIRED.linkMessage())
+        assertThat(viewModel.state.value.step).isEqualTo(SignInStep.CODE)
+        assertThat(viewModel.state.value.email).isEqualTo("you@example.com")
     }
 
     @Test

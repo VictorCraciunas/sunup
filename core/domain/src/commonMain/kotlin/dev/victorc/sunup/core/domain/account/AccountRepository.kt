@@ -17,6 +17,16 @@ interface AccountRepository {
     /** Signs in with the code from the email. [state] then becomes NeedsProfile or SignedIn. */
     suspend fun verifyCode(email: String, code: String): EmptyResult<AccountError>
 
+    /**
+     * The phone opened Sunup from the link in the sign-in email (see [SignInLink]). Signs in
+     * on the side: [state] becomes NeedsProfile or SignedIn, or [linkProblem] says why not.
+     * Anything that isn't a sign-in link is ignored.
+     */
+    fun openSignInLink(link: String)
+
+    /** Why the last sign-in link didn't work (expired, already used). Null again once another email is sent. */
+    val linkProblem: StateFlow<AccountError?>
+
     /** Whether nobody has [username] yet (already cleaned and valid by [UsernameRules]). */
     suspend fun isUsernameFree(username: String): Result<Boolean, AccountError>
 

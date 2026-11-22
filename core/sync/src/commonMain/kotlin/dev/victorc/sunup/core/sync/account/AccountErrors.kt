@@ -21,6 +21,7 @@ internal fun accountErrorFor(code: String?, httpStatus: Int?, noInternet: Boolea
     code == "otp_expired" -> AccountError.CODE_EXPIRED
     code == "over_email_send_rate_limit" || code == "over_request_rate_limit" || httpStatus == 429 -> AccountError.TOO_MANY_TRIES
     code == "email_address_invalid" || code == "validation_failed" -> AccountError.INVALID_EMAIL
+    code == "email_address_not_authorized" -> AccountError.EMAIL_NOT_ALLOWED
     code == "invalid_credentials" || httpStatus == 403 -> AccountError.WRONG_CODE
     httpStatus == 401 -> AccountError.NOT_SIGNED_IN
     else -> AccountError.UNKNOWN
@@ -49,6 +50,25 @@ internal fun Throwable.toAccountError(): AccountError = when (this) {
     is TokenExpiredException -> AccountError.NO_INTERNET
     // Ktor's own timeout; matched by name so this module needn't depend on Ktor's API.
     else -> if (this::class.simpleName == "HttpRequestTimeoutException") AccountError.NO_INTERNET else AccountError.UNKNOWN
+}
+
+/**
+ * Why a sign-in link can't be used, read from the link itself: an expired or already used link
+ * comes back with "error_code=otp_expired" instead of a session. Null when it carries no error.
+ */
+internal fun linkError(link: String): AccountError? {
+    val parameters = linkParameters(link)
+    val code = parameters["error_code"] ?: parameters["error"] ?: return null
+    return if (code == "otp_expired") AccountError.CODE_EXPIRED else AccountError.UNKNOWN
+}
+
+/** The "key=value" pairs after the "?" and after the "#" of [link]. */
+internal fun linkParameters(link: String): Map<String, String> {
+    val query = link.substringAfter('?', "").substringBefore('#')
+    val fragment = link.substringAfter('#', "")
+    return (query.split('&') + fragment.split('&'))
+        .filter { it.contains('=') }
+        .associate { it.substringBefore('=') to it.substringAfter('=') }
 }
 
 /** What the account looks like for a signed-in user and the profile row found for them, if any. */

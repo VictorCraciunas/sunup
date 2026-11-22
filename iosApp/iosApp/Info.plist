@@ -4,6 +4,17 @@
 <dict>
 	<key>CADisableMinimumFrameDurationOnPhone</key>
 	<true/>
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleURLName</key>
+			<string>Sign-in link</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>sunup</string>
+			</array>
+		</dict>
+	</array>
 	<key>NSAlarmKitUsageDescription</key>
 	<string>Sunup sets your wake-up alarms, so they ring like the Clock app's, even in silent mode.</string>
 	<key>NSCalendarsFullAccessUsageDescription</key>

@@ -14,6 +14,8 @@ import dev.victorc.sunup.core.data.morningInfoModule
 import dev.victorc.sunup.core.database.SunupDatabase
 import dev.victorc.sunup.core.database.buildSunupDatabase
 import dev.victorc.sunup.core.database.iosDatabaseBuilder
+import dev.victorc.sunup.core.domain.account.AccountRepository
+import dev.victorc.sunup.core.domain.account.SignInLink
 import dev.victorc.sunup.core.sync.syncModule
 import dev.victorc.sunup.feature.account.presentation.accountModule
 import dev.victorc.sunup.feature.alarms.presentation.alarmsModule
@@ -25,10 +27,14 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
+import org.koin.core.Koin
 import org.koin.core.context.startKoin
 import org.koin.dsl.module
 
 private var started = false
+
+/** Set by [startSunup]; lets [openSignInLink] reach the account. */
+private var sunupKoin: Koin? = null
 
 /**
  * Starts Sunup on iOS. Called once by `iOSApp.swift` before the first screen, with the Swift
@@ -59,6 +65,7 @@ fun startSunup(alarmKit: AlarmKitBridge, sound: MorningSoundBridge) {
             wakeUpModule,
         )
     }.koin
+    sunupKoin = koin
 
     val store = koin.get<AlarmStore>()
     IosMorning.clock = platform
@@ -67,6 +74,15 @@ fun startSunup(alarmKit: AlarmKitBridge, sound: MorningSoundBridge) {
     CoroutineScope(SupervisorJob() + Dispatchers.Default).launch {
         runCatching { koin.get<AlarmScheduler>().rescheduleAll(reason = "app started") }
     }
+}
+
+/**
+ * Called by `iOSApp.swift` when the phone opens Sunup from the link in the sign-in email
+ * ("sunup://login#…"; the scheme is in Info.plist). Any other link is ignored.
+ */
+fun openSignInLink(link: String) {
+    if (!SignInLink.matches(link)) return
+    sunupKoin?.get<AccountRepository>()?.openSignInLink(link)
 }
 
 /** The alarm engine (Android's alarmModule): a JSON file in Application Support, and AlarmKit. */

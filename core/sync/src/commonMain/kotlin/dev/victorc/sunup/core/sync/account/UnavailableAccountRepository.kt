@@ -19,6 +19,8 @@ internal class UnavailableAccountRepository : AccountRepository {
 
     override suspend fun sendCode(email: String): EmptyResult<AccountError> = unavailable
     override suspend fun verifyCode(email: String, code: String): EmptyResult<AccountError> = unavailable
+    override fun openSignInLink(link: String) = Unit
+    override val linkProblem: StateFlow<AccountError?> = MutableStateFlow(null)
     override suspend fun isUsernameFree(username: String): Result<Boolean, AccountError> = unavailable
     override suspend fun saveProfile(name: String, username: String, color: AvatarColor): EmptyResult<AccountError> = unavailable
     override suspend fun savePrivacy(privacy: Privacy): EmptyResult<AccountError> = unavailable

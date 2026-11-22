@@ -13,6 +13,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 /** Answers with whatever the test set, and remembers every call. */
 class FakeAccountRepository(initial: AccountState = AccountState.SignedOut) : AccountRepository {
     override val state = MutableStateFlow(initial)
+    override val linkProblem = MutableStateFlow<AccountError?>(null)
+    val openedLinks = mutableListOf<String>()
 
     var sendCodeResult: EmptyResult<AccountError> = Result.Success(Unit)
     var verifyCodeResult: EmptyResult<AccountError> = Result.Success(Unit)
@@ -41,6 +43,10 @@ class FakeAccountRepository(initial: AccountState = AccountState.SignedOut) : Ac
         verified += email to code
         if (verifyCodeResult is Result.Success) state.value = stateAfterVerify
         return verifyCodeResult
+    }
+
+    override fun openSignInLink(link: String) {
+        openedLinks += link
     }
 
     override suspend fun isUsernameFree(username: String): Result<Boolean, AccountError> {

@@ -25,11 +25,16 @@ internal fun AccountError.message(): String = when (this) {
     AccountError.WRONG_CODE -> "That code isn't right. Check the email and try again."
     // Supabase can't tell a wrong code from an expired one, so this covers both.
     AccountError.CODE_EXPIRED -> "That code isn't right, or it has expired. Check the email, or send a new one."
-    AccountError.TOO_MANY_TRIES -> "Too many tries. Wait a minute, then try again."
+    AccountError.TOO_MANY_TRIES -> "Too many tries. Wait a while, then try again."
+    AccountError.EMAIL_NOT_ALLOWED -> "Sunup can't send emails to this address yet. For now, use the email of the Supabase account."
     AccountError.USERNAME_TAKEN -> "That username is taken. Try another."
     AccountError.NOT_SIGNED_IN -> "You're signed out. Sign in again."
     AccountError.UNKNOWN -> "Something went wrong. Try again."
 }
+
+/** The same, when it was the link in the email that didn't work. */
+internal fun AccountError.linkMessage(): String =
+    if (this == AccountError.CODE_EXPIRED) "That link has expired or was already used. Send a new email." else message()
 
 internal fun UsernameProblem.message(): String = when (this) {
     UsernameProblem.TOO_SHORT -> "At least 3 characters."
