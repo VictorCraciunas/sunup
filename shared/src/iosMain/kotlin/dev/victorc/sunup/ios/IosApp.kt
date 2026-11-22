@@ -14,6 +14,8 @@ import dev.victorc.sunup.core.data.morningInfoModule
 import dev.victorc.sunup.core.database.SunupDatabase
 import dev.victorc.sunup.core.database.buildSunupDatabase
 import dev.victorc.sunup.core.database.iosDatabaseBuilder
+import dev.victorc.sunup.core.sync.syncModule
+import dev.victorc.sunup.feature.account.presentation.accountModule
 import dev.victorc.sunup.feature.alarms.presentation.alarmsModule
 import dev.victorc.sunup.feature.decks.presentation.decksModule
 import dev.victorc.sunup.feature.onboarding.presentation.onboardingModule
@@ -48,6 +50,8 @@ fun startSunup(alarmKit: AlarmKitBridge, sound: MorningSoundBridge) {
             iosSettingsStoreModule,
             morningInfoModule,
             dataModule,
+            syncModule,
+            accountModule,
             alarmsModule,
             decksModule,
             onboardingModule,

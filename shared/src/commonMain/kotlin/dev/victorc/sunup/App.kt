@@ -36,7 +36,12 @@ import dev.victorc.sunup.core.designsystem.components.NavBarItem
 import dev.victorc.sunup.core.designsystem.components.NavIcon
 import dev.victorc.sunup.core.designsystem.components.SunupNavBar
 import dev.victorc.sunup.core.designsystem.theme.SunupTheme
+import dev.victorc.sunup.core.domain.account.AccountState
 import dev.victorc.sunup.core.domain.learning.Game
+import dev.victorc.sunup.feature.account.presentation.PrivacyRoot
+import dev.victorc.sunup.feature.account.presentation.ProfileSetupRoot
+import dev.victorc.sunup.feature.account.presentation.SignInRoot
+import dev.victorc.sunup.feature.account.presentation.YouRoot
 import dev.victorc.sunup.feature.alarms.presentation.AlarmEditorRoot
 import dev.victorc.sunup.feature.alarms.presentation.AlarmListRoot
 import dev.victorc.sunup.feature.alarms.presentation.HomeRoot
@@ -91,6 +96,19 @@ private data class CardRoute(val deckId: String, val game: String, val cardId: S
 
 @Serializable
 private data object TestBenchRoute
+
+/** The optional Sunup account: sign in (M2, K3, K4), the profile (M3), You (M4), privacy (M6). */
+@Serializable
+private data object AccountRoute
+
+@Serializable
+private data object ProfileSetupRoute
+
+@Serializable
+private data object YouRoute
+
+@Serializable
+private data object PrivacyRoute
 
 /**
  * Root of the app: onboarding the first time, then the Alarm tab (Home) and the Decks tab,
@@ -175,7 +193,59 @@ private fun SunupNavHost(
                 onOpenDeck = { id -> navController.from(entry) { navigate(DeckRoute(id)) } },
                 onOpenDecks = { navController.switchTab(DeckListRoute) },
                 onPreview = onPreviewMorning,
+                onOpenAccount = { account ->
+                    navController.from(entry) {
+                        when (account) {
+                            is AccountState.SignedIn -> navigate(YouRoute)
+                            // Signed in, but the profile was never finished.
+                            is AccountState.NeedsProfile -> navigate(ProfileSetupRoute)
+                            AccountState.SignedOut -> navigate(AccountRoute)
+                            AccountState.Unavailable -> Unit
+                        }
+                    }
+                },
             )
+        }
+
+        composable<AccountRoute> { entry ->
+            SignInRoot(
+                // Signed in: this screen is replaced, so Back from the next one goes Home.
+                onDone = { needsProfile ->
+                    navController.from(entry) {
+                        if (needsProfile) {
+                            navigate(ProfileSetupRoute) { popUpTo<AccountRoute> { inclusive = true } }
+                        } else {
+                            navigate(YouRoute) { popUpTo<AccountRoute> { inclusive = true } }
+                        }
+                    }
+                },
+                onClose = { navController.from(entry) { popBackStack() } },
+            )
+        }
+        composable<ProfileSetupRoute> { entry ->
+            ProfileSetupRoot(
+                // An edit goes back to You; the first profile opens You in its place.
+                onDone = { wasEdit ->
+                    navController.from(entry) {
+                        if (wasEdit) {
+                            popBackStack()
+                        } else {
+                            navigate(YouRoute) { popUpTo<ProfileSetupRoute> { inclusive = true } }
+                        }
+                    }
+                },
+                onClose = { navController.from(entry) { popBackStack() } },
+            )
+        }
+        composable<YouRoute> { entry ->
+            YouRoot(
+                onEditProfile = { navController.from(entry) { navigate(ProfileSetupRoute) } },
+                onOpenPrivacy = { navController.from(entry) { navigate(PrivacyRoute) } },
+                onClose = { navController.from(entry) { popBackStack() } },
+            )
+        }
+        composable<PrivacyRoute> { entry ->
+            PrivacyRoot(onBack = { navController.from(entry) { popBackStack() } })
         }
         composable<AlarmListRoute> { entry ->
             AlarmListRoot(

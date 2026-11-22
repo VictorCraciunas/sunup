@@ -26,11 +26,14 @@ All Kotlin lives under the package `dev.victorc.sunup`, so `core/domain/.../lear
 ## Modules and who depends on whom
 
 ```
-androidApp ──► shared, feature:alarms:presentation, feature:decks:presentation, feature:onboarding:presentation,
-               feature:wakeup:presentation, core:alarm, core:data, core:database, core:design-system, core:geo
-shared ──────► feature:alarms:presentation, feature:decks:presentation, feature:onboarding:presentation, core:domain,
-               core:design-system
+androidApp ──► shared, feature:account:presentation, feature:alarms:presentation, feature:decks:presentation,
+               feature:onboarding:presentation, feature:progress:presentation, feature:wakeup:presentation,
+               core:alarm, core:data, core:database, core:design-system, core:geo, core:sync
+shared ──────► feature:account:presentation, feature:alarms:presentation, feature:decks:presentation,
+               feature:onboarding:presentation, feature:progress:presentation, core:domain, core:design-system
+               (on iOS also core:alarm, core:data, core:database, core:sync, feature:wakeup:presentation: it starts Koin there)
 
+feature:account:presentation ────► core:domain, core:design-system
 feature:alarms:presentation ─────► core:alarm, core:design-system
 feature:decks:presentation ──────► feature:decks:domain, core:design-system, core:geo, core:data
 feature:decks:domain ────────────► core:domain
@@ -42,6 +45,7 @@ feature:wakeup:domain ────────► core:domain
 core:alarm ──────────► core:domain
 core:data ───────────► core:domain, core:database
 core:database ───────► core:domain
+core:sync ───────────► core:domain
 core:geo ────────────► core:domain, core:design-system
 core:design-system ──► (nothing)
 core:domain ─────────► (nothing; only kotlinx libraries)
@@ -59,7 +63,7 @@ Most build errors here ("Unresolved reference", "Cannot access class … check y
 
 **Who builds a class needs its constructor's types.** Koin modules call constructors, so the module holding the Koin `module { }` needs every type in those constructors, directly or through `api`.
 
-**`androidApp` must depend directly on every module whose Koin module it registers.** `SunupApplication.kt` imports `alarmModule`, `databaseModule`, `settingsStoreModule`, `morningInfoModule`, `dataModule`, `alarmsModule`, `decksModule`, `onboardingModule`, `progressModule`, `wakeUpModule`, so `androidApp/build.gradle.kts` lists `core:alarm`, `core:database`, `core:data` and each of those feature presentation modules itself. Getting them through `shared` doesn't count: `shared` uses `implementation`.
+**`androidApp` must depend directly on every module whose Koin module it registers.** `SunupApplication.kt` imports `alarmModule`, `databaseModule`, `settingsStoreModule`, `morningInfoModule`, `dataModule`, `alarmsModule`, `decksModule`, `onboardingModule`, `progressModule`, `wakeUpModule`, `syncModule`, `accountModule`, so `androidApp/build.gradle.kts` lists `core:alarm`, `core:database`, `core:data`, `core:sync` and each of those feature presentation modules itself. Getting them through `shared` doesn't count: `shared` uses `implementation`.
 
 **Screens are reached through `shared`.** `App.kt` (in `shared`) holds the navigation, so `shared` depends on each feature's presentation module whose `Root` composable (or nav graph, like `onboardingGraph`) it shows. The morning flow is the exception: `AlarmRingingActivity` in `androidApp` shows `WakeUpRoot` directly.
 
@@ -76,7 +80,9 @@ Most build errors here ("Unresolved reference", "Cannot access class … check y
 | `core:database` | `core:domain` | coroutines, serialization, Koin, Room (via `sunup.room`) |
 | `core:data` | `core:domain` | `core:database`, coroutines, serialization (forecast), DataStore (settings), Koin (+ koin-android on Android) |
 | `core:design-system` | — | Compose (via `sunup.kmp.compose`) |
+| `core:sync` | `core:domain` | supabase-kt (Auth, Postgrest, Functions), Ktor engine per platform, coroutines, serialization, Koin |
 | `core:geo` | `core:domain` | `core:design-system`, coroutines, serialization |
+| `feature:account:presentation` | — | `core:domain`, `core:design-system`, coroutines, lifecycle, Koin |
 | `feature:alarms:presentation` | — | `core:alarm`, `core:design-system`, lifecycle, Koin (+ activity-compose on Android, for Home's permission prompts) |
 | `feature:decks:domain` | `core:domain` | coroutines, serialization (Import) |
 | `feature:decks:presentation` | — | `feature:decks:domain`, `core:design-system`, `core:geo`, `core:data`, lifecycle, Koin (+ activity-compose on Android, for the file picker) |
@@ -84,8 +90,8 @@ Most build errors here ("Unresolved reference", "Cannot access class … check y
 | `feature:onboarding:presentation` | — | `core:alarm`, `core:design-system`, `core:geo`, `core:data`, lifecycle, navigation, serialization, Koin (+ activity-compose on Android, for the permission prompts) |
 | `feature:wakeup:domain` | `core:domain` | coroutines |
 | `feature:wakeup:presentation` | — | `feature:wakeup:domain`, `core:alarm`, `core:design-system`, `core:geo`, lifecycle, Koin |
-| `shared` | — | `core:domain`, `core:design-system`, `feature:alarms:presentation`, `feature:decks:presentation`, `feature:onboarding:presentation`, `feature:progress:presentation`, lifecycle, navigation, serialization |
-| `androidApp` | — | `shared`, `core:alarm`, `core:data`, `core:database`, `core:design-system`, `core:geo`, `feature:alarms:presentation`, `feature:decks:presentation`, `feature:onboarding:presentation`, `feature:progress:presentation`, `feature:wakeup:presentation`, activity, Compose, Koin |
+| `shared` | — | `core:domain`, `core:design-system`, `feature:account:presentation`, `feature:alarms:presentation`, `feature:decks:presentation`, `feature:onboarding:presentation`, `feature:progress:presentation`, lifecycle, navigation, serialization |
+| `androidApp` | — | `shared`, `core:alarm`, `core:data`, `core:database`, `core:design-system`, `core:geo`, `core:sync`, `feature:account:presentation`, `feature:alarms:presentation`, `feature:decks:presentation`, `feature:onboarding:presentation`, `feature:progress:presentation`, `feature:wakeup:presentation`, activity, Compose, Koin |
 
 **Checklist: adding a module**
 1. `include(":…")` in `settings.gradle.kts`.
@@ -114,6 +120,9 @@ Most build errors here ("Unresolved reference", "Cannot access class … check y
 | `learning/GeoRegion.kt` | Map regions (Europe … World): continents and map bounds |
 | `learning/Country.kt` | A country's facts (code, name, continent, size, nearby countries) |
 | `learning/LearningRepositories.kt` | `DeckRepository`, `NoteRepository`, `ReviewRepository` (incl. `observeAllReviews` for Progress) interfaces |
+| `account/Account.kt` | The optional account: `Profile`, `AvatarColor`, `Privacy` / `FindableBy`, `AccountState` (Unavailable, SignedOut, NeedsProfile, SignedIn), `AccountError` |
+| `account/UsernameRules.kt` | `UsernameRules` (clean, the problems a username can have) and `EmailRules` |
+| `account/AccountRepository.kt` | The account interface the screens use; implemented in `core:sync` |
 | `wakeup/WakeAlarm.kt` | An alarm as the user sets it up (deck, `WakeMode`, label); `TEST_ALARM_ID` (onboarding's test ring) |
 | `settings/AppSettingsRepository.kt` | Small app settings: whether onboarding is done, the "You're up!" weather and calendar switches |
 | `morning/MorningInfo.kt` | "You're up!" extras: `WeatherToday`, `WeatherCondition`, `CalendarEvent`, the `WeatherSource` / `CalendarSource` interfaces, `MorningInfoSettings` |
@@ -194,6 +203,24 @@ Nothing on the ring path may touch the network or the database. Alarms and the r
 | `components/SunupRaised.kt` | Any surface with the mockups' darker edge underneath (cards, chips, segments, the + button); tappable ones sink when pressed |
 | `motion/SunupMotion.kt` | `reduceMotion()` (Android "Remove animations" / iOS "Reduce Motion", platform code in `androidMain` / `iosMain`), `Modifier.riseIn(index)` (slide up and fade in, staggered), `Modifier.wobbleWhenOn(on)` (squash and stretch when picked), `Modifier.bob()` (Pip floating), `Modifier.popIn(index)` (pop in from small, staggered) |
 | `components/Pip.kt` | Pip the sun, with moods |
+| `components/SunupAvatar.kt` | `SunupAvatar`: a person's coloured circle with their first letter, or a person outline before there's an account |
+
+## `core:sync`: Supabase (accounts; later backup and friends)
+
+The only module that knows Supabase. Never on the ring path: Koin creates it lazily, the first time a screen asks for the account (Home does, when it is first shown), never from the alarm receivers, the alarm service or the ringing screen. Server side: `supabase/` and [SUPABASE.md](SUPABASE.md).
+
+| File | What's in it |
+|---|---|
+| `build.gradle.kts` | Writes `GeneratedSupabaseConfig` (URL, publishable key) from `local.properties` into the build folder |
+| `SupabaseSettings.kt` | `SupabaseSettings` (is this build configured?), `createSupabase`, `SupabaseHolder` |
+| `SyncModule.kt` | Koin `syncModule`: `AccountRepository` is the Supabase one, or `UnavailableAccountRepository` without keys |
+| `account/SupabaseAccountRepository.kt` | Email code sign-in, the profile row, username check, privacy, sign out, delete; keeps a copy of the profile with the session for offline starts |
+| `account/ProfileRow.kt` | The `profiles` row and its mapping to `Profile` |
+| `account/AccountErrors.kt` | `accountErrorFor` (Supabase's codes → `AccountError`), `accountState` |
+| `account/UnavailableAccountRepository.kt` | For builds without Supabase keys: no account features, no network |
+| `androidMain/AndroidManifest.xml` | The `INTERNET` permission |
+| `supabase/migrations/*.sql` (repo root) | The database: `profiles`, its Row Level Security, `username_available` |
+| `supabase/functions/delete-account/index.ts` (repo root) | The Edge Function behind "Delete my account" |
 
 ## `core:geo`: the country map
 
@@ -205,13 +232,23 @@ Nothing on the ring path may touch the network or the database. Alarms and the r
 | `MapProjection.kt` | Lon/lat ↔ screen, pinch/drag limits, zooming in on a country |
 | `CountryMap.kt` | The interactive map composable: colors, tiny-country circles, labels, taps |
 
+## `feature:account`: the optional Sunup account
+
+| File | What's in it |
+|---|---|
+| `presentation/SignInViewModel.kt` / `SignInScreens.kt` | `SignInRoot`: what an account gives (M2), the email (K3), the 6-digit code (K4); `AccountFrame` (scrolling content, buttons at the bottom) |
+| `presentation/ProfileSetupViewModel.kt` / `ProfileSetupScreen.kt` | `ProfileSetupRoot` (M3): name, @username checked while typing, avatar colour; also "Edit profile" |
+| `presentation/YouViewModel.kt` / `YouScreen.kt` | `YouRoot` (M4): profile, streak and sunrises, sign out, the delete panel (K6). `PrivacyViewModel` / `PrivacyRoot` (M6): who can reach me |
+| `presentation/AccountText.kt` | Error and username-problem texts, avatar colours, `AccountMessage` (a problem) and `AccountNotice` (good news) |
+| `presentation/AccountModule.kt` | Koin `accountModule` |
+
 ## `feature:alarms`: Home, the alarm list and editor
 
 Saving goes through `AlarmService` in `core:alarm`.
 
 | File | What's in it |
 |---|---|
-| `presentation/HomeViewModel.kt` | Home state (`HomeAlarmUi`, `DeckProgressUi`, `WeekDayUi`), actions, events: the alarm shown on the card, its deck's progress, streak and week from `Streaks` |
+| `presentation/HomeViewModel.kt` | Home state (`HomeAlarmUi`, `DeckProgressUi`, `WeekDayUi`, `HomeAccountUi` for the account button), actions, events: the alarm shown on the card, its deck's progress, streak and week from `Streaks` |
 | `presentation/HomeScreen.kt` | `HomeRoot` / `HomeScreen`: streak and cards chips, the alarm card with its switch and "All 3 ›", the floating New alarm button, deck card, This week, Preview button, the "On You're up!" weather and calendar switches |
 | `presentation/MorningPermissions.kt` (+ `androidMain` / `iosMain`) | `rememberMorningPermissions()`: location and calendar allowed?, and the prompts |
 | `presentation/AlarmListViewModel.kt` | List state (`AlarmItemUi`), actions, events; runs the sync when the list opens; ticks every minute for "Rings in…" |

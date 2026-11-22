@@ -4,6 +4,9 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dev.victorc.sunup.core.alarm.AlarmService
 import dev.victorc.sunup.core.domain.Result
+import dev.victorc.sunup.core.domain.account.AccountRepository
+import dev.victorc.sunup.core.domain.account.AccountState
+import dev.victorc.sunup.core.domain.account.AvatarColor
 import dev.victorc.sunup.core.domain.learning.Deck
 import dev.victorc.sunup.core.domain.learning.DeckKind
 import dev.victorc.sunup.core.domain.learning.DeckRepository
@@ -54,7 +57,21 @@ data class HomeState(
     /** "You're up!" extras the user switched on (the phone's permission is checked on screen). */
     val showWeather: Boolean = false,
     val showCalendar: Boolean = false,
+    /** The avatar button next to the chips. Null: this build has no accounts, so no button. */
+    val account: HomeAccountUi? = null,
 )
+
+/** Home's avatar button (mockup M1). No [letter]: nobody is signed in, show the person outline. */
+data class HomeAccountUi(val letter: String?, val color: AvatarColor?)
+
+internal fun homeAccount(state: AccountState): HomeAccountUi? = when (state) {
+    AccountState.Unavailable -> null
+    AccountState.SignedOut, is AccountState.NeedsProfile -> HomeAccountUi(letter = null, color = null)
+    is AccountState.SignedIn -> HomeAccountUi(
+        letter = state.profile.name.trim().firstOrNull()?.uppercase() ?: "?",
+        color = state.profile.color,
+    )
+}
 
 data class HomeAlarmUi(
     val id: String,
@@ -88,6 +105,7 @@ sealed interface HomeAction {
     data object OnAddAlarm : HomeAction
     data object OnOpenDeck : HomeAction
     data object OnOpenDecks : HomeAction
+    data object OnOpenAccount : HomeAction
     data object OnPreview : HomeAction
     data object OnDismissMessage : HomeAction
 
@@ -107,6 +125,9 @@ sealed interface HomeEvent {
     data object NewAlarm : HomeEvent
     data class OpenDeck(val deckId: String) : HomeEvent
     data object OpenDecks : HomeEvent
+
+    /** The avatar was tapped; [account] says which screen fits (sign in, profile, You). */
+    data class OpenAccount(val account: AccountState) : HomeEvent
     data class Preview(val alarmId: String) : HomeEvent
 }
 
@@ -119,6 +140,7 @@ class HomeViewModel(
     private val reviews: ReviewRepository,
     sessions: WakeSessionRepository,
     private val settings: AppSettingsRepository,
+    private val account: AccountRepository,
     private val timeZone: () -> TimeZone = { TimeZone.currentSystemDefault() },
 ) : ViewModel() {
 
@@ -165,6 +187,11 @@ class HomeViewModel(
         settings.observeMorningInfo()
             .onEach { info -> _state.update { it.copy(showWeather = info.weather, showCalendar = info.calendar) } }
             .launchIn(viewModelScope)
+
+        // Only the avatar button depends on the account; Home never waits for it.
+        account.state
+            .onEach { accountState -> _state.update { it.copy(account = homeAccount(accountState)) } }
+            .launchIn(viewModelScope)
     }
 
     fun onAction(action: HomeAction) {
@@ -174,6 +201,7 @@ class HomeViewModel(
             HomeAction.OnAddAlarm -> send(HomeEvent.NewAlarm)
             HomeAction.OnOpenDeck -> _state.value.deck?.let { send(HomeEvent.OpenDeck(it.id)) }
             HomeAction.OnOpenDecks -> send(HomeEvent.OpenDecks)
+            HomeAction.OnOpenAccount -> send(HomeEvent.OpenAccount(account.state.value))
             HomeAction.OnPreview -> _state.value.alarm?.let { send(HomeEvent.Preview(it.id)) }
             HomeAction.OnDismissMessage -> _state.update { it.copy(message = null) }
             HomeAction.OnLeave -> heldAlarmId.value = null
@@ -262,6 +290,7 @@ class HomeViewModel(
             message = _state.value.message,
             showWeather = _state.value.showWeather,
             showCalendar = _state.value.showCalendar,
+            account = _state.value.account,
         )
     }
 

@@ -39,6 +39,9 @@ include(":core:database")
 include(":core:domain")
 include(":core:geo")
 include(":core:design-system")
+include(":core:sync")
+
+include(":feature:account:presentation")
 
 include(":feature:alarms:presentation")
 

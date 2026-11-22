@@ -33,6 +33,8 @@ dependencies {
     implementation(projects.core.database)
     implementation(projects.core.designSystem)
     implementation(projects.core.geo)
+    implementation(projects.core.sync)
+    implementation(projects.feature.account.presentation)
     implementation(projects.feature.alarms.presentation)
     implementation(projects.feature.decks.presentation)
     implementation(projects.feature.onboarding.presentation)

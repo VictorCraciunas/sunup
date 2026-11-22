@@ -19,6 +19,7 @@ kotlin {
         commonMain.dependencies {
             implementation(projects.core.domain)
             implementation(projects.core.designSystem)
+            implementation(projects.feature.account.presentation)
             implementation(projects.feature.alarms.presentation)
             implementation(projects.feature.decks.presentation)
             implementation(projects.feature.onboarding.presentation)
@@ -35,6 +36,7 @@ kotlin {
             implementation(projects.core.alarm)
             implementation(projects.core.data)
             implementation(projects.core.database)
+            implementation(projects.core.sync)
             implementation(projects.feature.wakeup.presentation)
             implementation(libs.kotlinx.coroutines.core)
             implementation(project.dependencies.platform(libs.koin.bom))

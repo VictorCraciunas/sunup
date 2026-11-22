@@ -101,13 +101,17 @@ Planned 2026-11-21. Each milestone gets its own branch, a short design note firs
 
 ### M7 · Accounts and backup (Supabase, v1.1)
 "Don't lose my decks and streak when I change phones." One device per person; no live sync between phones.
-- [ ] Decide how people sign in: email code only, or Apple and Google too (Apple requires Sign in with Apple on iPhone if Google is offered)
-- [ ] Supabase project (you create it; the app gets its URL and public key) and `supabase-kt` in a new `:core:sync` module
+Decided 2026-11-22: a normal account with a profile (mockup row M), not backup only; email code first, Apple and Google once the paid Apple Developer account exists; a username is required. Design and plans: `docs/superpowers/`. Work happens on `supabase-integration` (a branch per feature off it), merged into `main` when everything works. Server setup: [docs/SUPABASE.md](docs/SUPABASE.md).
+- [x] Supabase project created (2026-11-22, Free plan, West EU)
+- [x] (untested) `supabase-kt` in a new `:core:sync` module, keys from `local.properties`
+- [x] (untested) Sign in with an email code; profile with name, @username and avatar colour; You; who can reach me; sign out (mockups M1 to M4, M6, K3, K4)
+- [ ] Apple and Google sign-in (needs the paid Apple Developer account and Google's keys)
+- [ ] **Open, blocks testing sign-in:** a way to sign in on this project. Since June 2026 a Free Supabase project can't put the code in its emails without its own email sender, so the email-code sign-in can't finish yet (the table and the code settings are done; details in `docs/SUPABASE.md`, section 5). Put aside on 2026-11-22. Ways out: a domain plus a sender (for example Resend; needed before real users anyway), a test-only email-and-password sign-in in debug builds (accounts made in the dashboard; best for testing friends), or signing in by the link in the default email (one address, 2 emails an hour)
 - [ ] Tables mirroring Room's (decks, cards, alarms, review states, mornings), each row with the user's id; row-level security so people only see their own rows
 - [ ] Back up rows changed since the last upload (`updatedAt`, deletions through `deletedAt`), in the background, never while an alarm rings
 - [ ] Restore on a new phone: sign in, download, then set every alarm again through `AlarmService.save`
-- [ ] Mockups first: a small Settings screen (a gear on Home) with the Backup row, and "I'm switching phones, restore my backup" on onboarding's welcome screen
-- [ ] Delete my account (an Edge Function deletes the user and their rows; required by both stores)
+- [ ] Backup's place on You (states from mockup K5), and "I already have an account" on onboarding's welcome screen (M7), then restore (L2, L3)
+- [x] (untested) Delete my account (the `delete-account` Edge Function deletes the user and, by cascade, their rows; required by both stores)
 - [ ] Privacy policy updated for accounts
 - [ ] Later in v1.1: Anki and CSV import, through the same importer as Import with your own AI
 
@@ -122,6 +126,7 @@ The alarm and the morning are never paywalled; upgrade prompts only in calm mome
 ### M9 · Friends and 1v1 (mockups 12, 17, 18, 19, v1.3)
 Needs M7's accounts. Build order from the PRD: sending cards first, to see if people want it.
 - [ ] Friends (mockup 12): add by invite link or code, accept or decline, who woke up this morning, Cheer and Send a sun
+- [ ] The Friends tab before there are friends: without an account, an example list and Make an account / Sign in (mockup M8); with an account but no friends yet, Share invite link and Find by username (mockup M9)
 - No live "online" status, on purpose: it needs a constant connection and adds nothing to an alarm app. Friends only see when someone woke up: one small note sent when a morning ends, with "Share my sunrises with friends" to turn it off (mockup M6)
 - [ ] Wake a friend up (mockup 17): Quiz them (cards to learn) and Surprise (one fun card)
 - [ ] Cards from a friend (mockup 18): accepted the night before (questions visible, answers hidden), "always accept from", silent decline, block and report on every card

@@ -12,6 +12,8 @@ import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.ui.semantics.Role
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -56,6 +58,7 @@ import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.victorc.sunup.core.designsystem.components.Pip
 import dev.victorc.sunup.core.designsystem.components.PipMood
+import dev.victorc.sunup.core.designsystem.components.SunupAvatar
 import dev.victorc.sunup.core.designsystem.components.SunupButton
 import dev.victorc.sunup.core.designsystem.components.SunupButtonStyle
 import dev.victorc.sunup.core.designsystem.components.SunupRaised
@@ -63,6 +66,8 @@ import dev.victorc.sunup.core.designsystem.motion.popIn
 import dev.victorc.sunup.core.designsystem.motion.reduceMotion
 import dev.victorc.sunup.core.designsystem.motion.riseIn
 import dev.victorc.sunup.core.designsystem.theme.SunupTheme
+import dev.victorc.sunup.core.domain.account.AccountState
+import dev.victorc.sunup.core.domain.account.AvatarColor
 import dev.victorc.sunup.core.domain.wakeup.DayMark
 import org.koin.compose.viewmodel.koinViewModel
 
@@ -71,6 +76,7 @@ import org.koin.compose.viewmodel.koinViewModel
  * button from mockup F3).
  *
  * @param onPreview plays an alarm's morning as practice; null hides the button (no ringing screen on this platform yet)
+ * @param onOpenAccount the avatar was tapped; the state says where to go (sign in, profile setup, You)
  */
 @Composable
 fun HomeRoot(
@@ -79,6 +85,7 @@ fun HomeRoot(
     onOpenDeck: (deckId: String) -> Unit,
     onOpenDecks: () -> Unit,
     onPreview: ((alarmId: String) -> Unit)? = null,
+    onOpenAccount: (AccountState) -> Unit = {},
 ) {
     val viewModel = koinViewModel<HomeViewModel>()
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -87,6 +94,7 @@ fun HomeRoot(
     val openDeck by rememberUpdatedState(onOpenDeck)
     val openDecks by rememberUpdatedState(onOpenDecks)
     val preview by rememberUpdatedState(onPreview)
+    val openAccount by rememberUpdatedState(onOpenAccount)
 
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) { viewModel.onAction(HomeAction.OnLeave) }
     LaunchedEffect(viewModel) {
@@ -97,6 +105,7 @@ fun HomeRoot(
                 is HomeEvent.OpenDeck -> openDeck(event.deckId)
                 HomeEvent.OpenDecks -> openDecks()
                 is HomeEvent.Preview -> preview?.invoke(event.alarmId)
+                is HomeEvent.OpenAccount -> openAccount(event.account)
             }
         }
     }
@@ -149,6 +158,7 @@ fun HomeScreen(state: HomeState, onAction: (HomeAction) -> Unit, canPreview: Boo
                 ) {
                     Text("🃏", style = SunupTheme.typography.body)
                 }
+                state.account?.let { account -> AccountButton(account) { onAction(HomeAction.OnOpenAccount) } }
             }
 
             state.message?.let { Message(it, onDismiss = { onAction(HomeAction.OnDismissMessage) }) }
@@ -268,6 +278,36 @@ private fun ExtraRow(icon: String, title: String, detail: String, on: Boolean, o
                 uncheckedBorderColor = colors.border,
             ),
             modifier = Modifier.semantics { contentDescription = title },
+        )
+    }
+}
+
+/** Mockup M1: your avatar, or a person outline before there's an account. Opens the account screens. */
+@Composable
+private fun AccountButton(account: HomeAccountUi, onClick: () -> Unit) {
+    val colors = SunupTheme.colors
+    val (face, ink) = when (account.color) {
+        AvatarColor.SUN -> colors.sun to colors.onSun
+        AvatarColor.SKY -> colors.daySky to colors.indigo
+        AvatarColor.INDIGO -> colors.indigo to colors.onIndigo
+        AvatarColor.LEAF -> colors.correctContainer to colors.onCorrectContainer
+        AvatarColor.PEACH -> colors.wrongContainer to colors.onWrongContainer
+        null -> colors.surface to colors.inkMuted
+    }
+    Box(
+        modifier = Modifier
+            .size(SunupTheme.sizes.minTouchTarget)
+            .clip(SunupTheme.shapes.pill)
+            .clickable(role = Role.Button, onClick = onClick)
+            .semantics { contentDescription = if (account.letter == null) "Make a Sunup account" else "Your account" },
+        contentAlignment = Alignment.Center,
+    ) {
+        SunupAvatar(
+            letter = account.letter,
+            face = face,
+            ink = ink,
+            size = SunupTheme.sizes.pipBadge,
+            modifier = if (account.letter == null) Modifier.border(SunupTheme.sizes.border, colors.border, SunupTheme.shapes.pill) else Modifier,
         )
     }
 }

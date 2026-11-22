@@ -6,6 +6,8 @@ import dev.victorc.sunup.core.data.dataModule
 import dev.victorc.sunup.core.data.morningInfoModule
 import dev.victorc.sunup.core.data.settingsStoreModule
 import dev.victorc.sunup.core.database.databaseModule
+import dev.victorc.sunup.core.sync.syncModule
+import dev.victorc.sunup.feature.account.presentation.accountModule
 import dev.victorc.sunup.feature.alarms.presentation.alarmsModule
 import dev.victorc.sunup.feature.decks.presentation.decksModule
 import dev.victorc.sunup.feature.onboarding.presentation.onboardingModule
@@ -30,6 +32,8 @@ class SunupApplication : Application() {
                 settingsStoreModule,
                 morningInfoModule,
                 dataModule,
+                syncModule,
+                accountModule,
                 alarmsModule,
                 decksModule,
                 onboardingModule,
