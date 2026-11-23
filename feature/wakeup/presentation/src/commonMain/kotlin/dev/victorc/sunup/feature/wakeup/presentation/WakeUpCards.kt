@@ -25,6 +25,7 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -36,6 +37,8 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.ImeAction
@@ -271,6 +274,18 @@ internal fun MatchGrid(card: CardUi.Match, palette: Palette, onAction: (WakeUpAc
 private fun TypingInput(card: CardUi.Typing, palette: Palette, onAction: (WakeUpAction) -> Unit) {
     val focus = remember { FocusRequester() }
     LaunchedEffect(card.prompt) { focus.requestFocus() }
+
+    // The field goes away as soon as the answer is accepted, and "Nice one! Continue" takes its
+    // place. An iPhone keeps the keyboard up when its field disappears, with nothing left on
+    // screen to put it away, and it covers Continue. So the keyboard leaves with the field.
+    val keyboard = LocalSoftwareKeyboardController.current
+    val focusManager = LocalFocusManager.current
+    DisposableEffect(Unit) {
+        onDispose {
+            focusManager.clearFocus(force = true)
+            keyboard?.hide()
+        }
+    }
 
     // A wrong answer shakes the field, like a wrong option.
     val shake = remember { Animatable(0f) }
