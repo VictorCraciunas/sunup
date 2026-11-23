@@ -53,8 +53,11 @@ import dev.victorc.sunup.feature.decks.presentation.GamePickerScreen
 import dev.victorc.sunup.feature.decks.presentation.ImportRoot
 import dev.victorc.sunup.feature.decks.presentation.NewDeckRoot
 import dev.victorc.sunup.feature.onboarding.presentation.OnboardingRoute
+import dev.victorc.sunup.feature.onboarding.presentation.RestoreRoute
+import dev.victorc.sunup.feature.onboarding.presentation.continueOnboarding
 import dev.victorc.sunup.feature.onboarding.presentation.onboardingGraph
 import dev.victorc.sunup.feature.onboarding.presentation.rememberOnboardingDone
+import dev.victorc.sunup.feature.onboarding.presentation.restoreScreen
 import dev.victorc.sunup.feature.progress.presentation.ProgressRoot
 import kotlinx.serialization.Serializable
 
@@ -101,6 +104,10 @@ private data object TestBenchRoute
 /** The optional Sunup account: sign in (M2, K3, K4), the profile (M3), You (M4), privacy (M6). */
 @Serializable
 private data object AccountRoute
+
+/** Sign-in from the welcome screen's "I already have an account", before restore. */
+@Serializable
+private data object RestoreSignInRoute
 
 @Serializable
 private data object ProfileSetupRoute
@@ -179,11 +186,32 @@ private fun SunupNavHost(
     onPreviewMorning: ((String) -> Unit)?,
 ) {
     NavHost(navController = navController, startDestination = start) {
-        onboardingGraph(navController) { openDecks ->
+        onboardingGraph(
+            navController,
+            onHaveAccount = { navController.navigate(RestoreSignInRoute) },
+        ) { openDecks ->
             // Onboarding is gone from the back stack: Back from Home leaves the app.
             navController.navigate(HomeRoute) { popUpTo<OnboardingRoute> { inclusive = true } }
             if (openDecks) navController.switchTab(DeckListRoute)
         }
+
+        // A new phone: sign in, then the backup comes back (welcome → sign-in → restore → Home).
+        composable<RestoreSignInRoute> { entry ->
+            SignInRoot(
+                onDone = { navController.from(entry) { navigate(RestoreRoute) { popUpTo<RestoreSignInRoute> { inclusive = true } } } },
+                onClose = { navController.from(entry) { popBackStack() } },
+            )
+        }
+        restoreScreen(
+            onFinished = { navController.navigate(HomeRoute) { popUpTo<OnboardingRoute> { inclusive = true } } },
+            onStartFresh = {
+                // Back to the welcome screen, then on to the first run's questions.
+                navController.popBackStack<RestoreRoute>(inclusive = true)
+                navController.continueOnboarding()
+            },
+            onSignInAgain = { navController.navigate(RestoreSignInRoute) { popUpTo<RestoreRoute> { inclusive = true } } },
+            onLeft = { navController.popBackStack<RestoreRoute>(inclusive = true) },
+        )
 
         composable<HomeRoute>(
             enterTransition = tabEnter,

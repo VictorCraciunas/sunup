@@ -124,6 +124,7 @@ Most build errors here ("Unresolved reference", "Cannot access class … check y
 | `account/UsernameRules.kt` | `UsernameRules` (clean, the problems a username can have) and `EmailRules` |
 | `account/AccountRepository.kt` | The account interface the screens use; implemented in `core:sync` |
 | `backup/Backup.kt` | `BackupState` (Off, On, Running, Waiting), `BackupError`, `backupWindow` (which rows the next run sends) |
+| `backup/Restore.kt` | `RestoreRepository` (find, restore, forget) and `BackupSummary`, for restore on a new phone |
 | `backup/BackupRepository.kt` | The backup interface the screens use (implemented in `core:sync`); `BackupMarks` (where each person's last backup is remembered), `BackupPause` (an alarm is ringing) |
 | `account/SignInLink.kt` | `sunup://login`, the address the sign-in email's link opens (also in Android's manifest, iOS's Info.plist and Supabase's Redirect URLs) |
 | `wakeup/WakeAlarm.kt` | An alarm as the user sets it up (deck, `WakeMode`, label); `TEST_ALARM_ID` (onboarding's test ring) |
@@ -164,6 +165,7 @@ Nothing on the ring path may touch the network or the database. Alarms and the r
 | File | What's in it |
 |---|---|
 | `commonMain/SunupDatabase.kt` | The Room database and `buildSunupDatabase()` |
+| `commonMain/RestoreWriter.kt` | Restore: writes decks, cards, progress, answers and mornings in one transaction |
 | `commonMain/entity/Entities.kt` | Tables: decks, notes, review_states, review_log, alarms, wake_sessions (all with `updatedAt` / `deletedAt`) |
 | `commonMain/dao/Daos.kt` | All DAOs; each has `changedSince` for the backup |
 | `commonMain/mapper/Mappers.kt` | Entity ↔ domain model |
@@ -223,6 +225,9 @@ The only module that knows Supabase. Never on the ring path: Koin creates it laz
 | `account/AccountErrors.kt` | `accountErrorFor` (Supabase's codes → `AccountError`), `linkError` (why a sign-in link didn't work), `accountState` |
 | `account/UnavailableAccountRepository.kt` | For builds without Supabase keys: no account features, no network |
 | `backup/BackupRows.kt` | One row class per backed-up table (the server's column names), the mappers from the Room rows, `BackupTables` (reads what changed), batches of 500 |
+| `backup/SupabaseRestoreRepository.kt` | Restore: downloads every table page by page (by primary key), `summaryOf`, writes through `RestoreTarget`, rebuilds map decks, sets the backup mark; `forget` for Start fresh (tested in `RestoreRunTest`) |
+| `backup/RestoreTarget.kt` | Where restore writes (`RoomRestoreTarget` around `RestoreWriter`; a pretend one in tests) |
+| `backup/UnavailableRestoreRepository.kt` | For builds without Supabase keys: nothing to restore |
 | `backup/SupabaseBackupRepository.kt` | The backup's rules: one run at a time, table by table, the mark moves only when everything arrived; follows sign-in and sign-out; stops for a ringing alarm (tested in `BackupRunTest`) |
 | `backup/BackupServer.kt` | `BackupServer` and its Supabase side: waits until requests can carry the sign-in (`ServerReady`), then upserts, or removes deleted decks, cards and alarms |
 | `backup/UnavailableBackupRepository.kt` | For builds without Supabase keys: no backup |
@@ -289,9 +294,10 @@ Saving goes through `AlarmService` in `core:alarm`.
 
 | File | What's in it |
 |---|---|
-| `presentation/OnboardingNavigation.kt` | `OnboardingRoute` and `onboardingGraph()`: Welcome → Goal → Time → Promise → Permissions → Mode, one shared ViewModel on the graph's back stack entry |
+| `presentation/OnboardingNavigation.kt` | `OnboardingRoute` and `onboardingGraph()`: Welcome → Goal → Time → Promise → Permissions → Mode, one shared ViewModel on the graph's back stack entry; `RestoreRoute` / `restoreScreen()` and `continueOnboarding()` for restore (App.kt joins them with sign-in) |
 | `presentation/OnboardingViewModel.kt` | `LearnGoal`, State / Actions / Events for the whole flow; the test alarm; finishing (adds the map pack, saves the first alarm with `AlarmService`, sets the onboarding flag) |
-| `presentation/OnboardingScreens.kt` | The six screens (mockups 1–4, C1, C2) |
+| `presentation/OnboardingScreens.kt` | The six screens (mockups 1–4, C1, C2); Welcome has "I already have an account" (M7) |
+| `presentation/RestoreViewModel.kt` / `RestoreScreens.kt` | Restore (mockups L2, L3): find, restore, the permission checklist, alarms set again through `AlarmService`, Start fresh; `MapRebuilder` |
 | `presentation/OnboardingParts.kt` | `OnboardingFrame` (back + progress bar, scrolling body, buttons at the bottom), Pip with a speech bubble, choice cards, ticks, pills |
 | `presentation/PhonePermissions.kt` (+ `androidMain` / `iosMain`) | `rememberPhonePermissions()`: which permissions this phone needs, which are allowed, and how to ask (prompts and Settings screens on Android; nothing yet on iOS) |
 | `presentation/OnboardingGate.kt` | `rememberOnboardingDone()`, which `App.kt` uses to pick the first screen |
@@ -328,7 +334,7 @@ Saving goes through `AlarmService` in `core:alarm`.
 | `androidApp/.../MainActivity.kt` | Shows `App()`; opens the ringing screen while an alarm rings, and for Home's preview; hands the sign-in email's link (`sunup://login`) to the account |
 | `androidApp/.../alarm/AlarmRingingActivity.kt` | Shows `WakeUpRoot` over the lock screen; also opens Preview all games and Home's preview of one alarm |
 | `androidApp/.../alarm/AlarmTestBench.kt` | Temporary debug panel: permissions, sample decks, modes, test alarms, ring log |
-| `androidApp/src/main/AndroidManifest.xml` | Activities; `MainActivity` also opens for `sunup://login` (the sign-in link) |
+| `androidApp/src/main/AndroidManifest.xml` | Activities; `MainActivity` also opens for `sunup://login` (the sign-in link); Android's own app backup off (`res/xml/data_extraction_rules.xml`) |
 | `shared/.../App.kt` | Root composable and navigation: onboarding on first run (otherwise Home), the Alarm (Home), Decks and Progress tabs with the bottom bar, every inner screen, the test bench. `from(entry)`: a screen that's no longer in front ignores taps (no double opens). `tabEnter` / `tabExit`: tab to tab is a 120 ms fade, not the page slide |
 | `shared/.../MainViewController.kt` | iOS entry into Compose: the app, with the morning flow on top when one is open (its own ViewModel store per morning) |
 | `shared/src/iosMain/.../ios/IosApp.kt` | `startSunup(alarmKit, sound)`: iOS Koin (engine, database, settings, the features), then registers every alarm with AlarmKit again; `openSignInLink` for the sign-in email's link |

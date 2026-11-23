@@ -101,6 +101,9 @@ internal class SupabaseBackupRepository(
         val mark = marks.get(userId)
         try {
             if (pause.isOn()) throw Later()
+            // Not before the first run is finished: on a new phone, sign-in comes before restore,
+            // and backing up then would send this phone's defaults over the backup to restore.
+            if (!settings.observeOnboardingDone().first()) throw Later()
             val window = backupWindow(mark, clock.now().toEpochMilliseconds())
             val changes = source.changedSince(window.from)
             val switches = settings.observeMorningInfo().first()

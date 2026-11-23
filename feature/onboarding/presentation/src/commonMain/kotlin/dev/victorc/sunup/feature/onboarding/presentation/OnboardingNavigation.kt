@@ -36,16 +36,28 @@ private data object PermissionsStep
 @Serializable
 private data object ModeStep
 
+/** "I already have an account", after sign-in: find the backup and restore it. */
+@Serializable
+data object RestoreRoute
+
 /**
  * Welcome → what to learn → rise time → promise → permissions → wake-up mode. Back goes one
  * screen back. All screens share one [OnboardingViewModel], kept for as long as the flow is open.
  *
+ * @param onHaveAccount "I already have an account": App opens sign-in, then [RestoreRoute]
  * @param onFinished the first alarm is saved; [openDecks] when the user wants to make cards first
  */
-fun NavGraphBuilder.onboardingGraph(navController: NavHostController, onFinished: (openDecks: Boolean) -> Unit) {
+fun NavGraphBuilder.onboardingGraph(
+    navController: NavHostController,
+    onHaveAccount: () -> Unit,
+    onFinished: (openDecks: Boolean) -> Unit,
+) {
     navigation<OnboardingRoute>(startDestination = WelcomeStep) {
         composable<WelcomeStep> { entry ->
-            WelcomeScreen(onStart = { navController.from(entry) { navigate(GoalStep) } })
+            WelcomeScreen(
+                onStart = { navController.from(entry) { navigate(GoalStep) } },
+                onHaveAccount = { navController.from(entry) { onHaveAccount() } },
+            )
         }
         composable<GoalStep> { entry ->
             val viewModel = entry.onboardingViewModel(navController)
@@ -101,6 +113,25 @@ fun NavGraphBuilder.onboardingGraph(navController: NavHostController, onFinished
             ModeScreen(state, viewModel::onAction, onBack = { navController.from(entry) { popBackStack() } })
         }
     }
+}
+
+/**
+ * Restore's screens (mockups L2, L3), with the permission checklist.
+ *
+ * @param onFinished restored, alarms set, the first run done: on to Home
+ * @param onStartFresh on with the first run's own questions ([continueOnboarding])
+ * @param onSignInAgain signed out: back to sign-in, for another email
+ * @param onLeft Back before restoring: signed out, back to the welcome screen
+ */
+fun NavGraphBuilder.restoreScreen(onFinished: () -> Unit, onStartFresh: () -> Unit, onSignInAgain: () -> Unit, onLeft: () -> Unit) {
+    composable<RestoreRoute> {
+        RestoreRoot(onFinished = onFinished, onStartFresh = onStartFresh, onSignInAgain = onSignInAgain, onLeft = onLeft)
+    }
+}
+
+/** After "Start fresh": the first run's questions, from the welcome screen (which must be on the back stack). */
+fun NavHostController.continueOnboarding() {
+    navigate(GoalStep)
 }
 
 /**

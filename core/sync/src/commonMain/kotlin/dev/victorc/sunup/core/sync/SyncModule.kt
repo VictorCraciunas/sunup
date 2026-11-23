@@ -3,12 +3,16 @@ package dev.victorc.sunup.core.sync
 import dev.victorc.sunup.core.domain.account.AccountRepository
 import dev.victorc.sunup.core.domain.backup.BackupPause
 import dev.victorc.sunup.core.domain.backup.BackupRepository
+import dev.victorc.sunup.core.domain.backup.RestoreRepository
 import dev.victorc.sunup.core.sync.account.SupabaseAccountRepository
 import dev.victorc.sunup.core.sync.account.UnavailableAccountRepository
 import dev.victorc.sunup.core.sync.backup.BackupTables
+import dev.victorc.sunup.core.sync.backup.RoomRestoreTarget
 import dev.victorc.sunup.core.sync.backup.SupabaseBackupRepository
 import dev.victorc.sunup.core.sync.backup.SupabaseBackupServer
+import dev.victorc.sunup.core.sync.backup.SupabaseRestoreRepository
 import dev.victorc.sunup.core.sync.backup.UnavailableBackupRepository
+import dev.victorc.sunup.core.sync.backup.UnavailableRestoreRepository
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -46,6 +50,22 @@ val syncModule = module {
                 pause = getOrNull<BackupPause>() ?: BackupPause { false },
                 clock = get(),
                 settings = get(),
+            )
+        }
+    }
+    // Restore: the first run on a new phone. Needs RestoreWriter (the database module).
+    single<RestoreRepository> {
+        val client = get<SupabaseHolder>().client
+        if (client == null) {
+            UnavailableRestoreRepository()
+        } else {
+            SupabaseRestoreRepository(
+                server = SupabaseBackupServer(client),
+                target = RoomRestoreTarget(get()),
+                account = get(),
+                marks = get(),
+                settings = get(),
+                clock = get(),
             )
         }
     }

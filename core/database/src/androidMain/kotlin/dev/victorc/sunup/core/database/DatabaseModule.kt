@@ -24,4 +24,5 @@ val databaseModule = module {
     single { get<SunupDatabase>().reviewLogDao() }
     single { get<SunupDatabase>().alarmDao() }
     single { get<SunupDatabase>().wakeSessionDao() }
+    single { RestoreWriter(get()) }
 }

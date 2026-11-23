@@ -17,6 +17,9 @@ interface DeckDao {
     @Upsert
     suspend fun upsert(deck: DeckEntity)
 
+    @Upsert
+    suspend fun upsertAll(decks: List<DeckEntity>)
+
     @Query("SELECT * FROM decks WHERE deletedAt IS NULL ORDER BY name COLLATE NOCASE")
     fun observeAll(): Flow<List<DeckEntity>>
 
@@ -134,6 +137,10 @@ interface ReviewLogDao {
     @Insert
     suspend fun insert(entry: ReviewLogEntity)
 
+    /** Restore: the answers from the backup (an answer already here is replaced by the same one). */
+    @Upsert
+    suspend fun upsertAll(entries: List<ReviewLogEntity>)
+
     @Query("SELECT * FROM review_log WHERE noteId = :noteId AND deletedAt IS NULL ORDER BY reviewedAt")
     suspend fun forNote(noteId: String): List<ReviewLogEntity>
 
@@ -171,6 +178,9 @@ interface AlarmDao {
 interface WakeSessionDao {
     @Upsert
     suspend fun upsert(session: WakeSessionEntity)
+
+    @Upsert
+    suspend fun upsertAll(sessions: List<WakeSessionEntity>)
 
     @Query("SELECT * FROM wake_sessions WHERE deletedAt IS NULL ORDER BY rangAt DESC")
     fun observeAll(): Flow<List<WakeSessionEntity>>

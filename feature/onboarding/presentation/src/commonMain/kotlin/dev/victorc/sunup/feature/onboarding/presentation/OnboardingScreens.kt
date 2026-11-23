@@ -33,6 +33,7 @@ import dev.victorc.sunup.core.designsystem.components.SunupDayChip
 import dev.victorc.sunup.core.designsystem.components.SunupFieldLabel
 import dev.victorc.sunup.core.designsystem.components.SunupRaised
 import dev.victorc.sunup.core.designsystem.components.SunupStepper
+import dev.victorc.sunup.core.designsystem.components.SunupTextButton
 import dev.victorc.sunup.core.designsystem.components.SunupTimeSheet
 import dev.victorc.sunup.core.designsystem.motion.bob
 import dev.victorc.sunup.core.designsystem.motion.riseIn
@@ -46,15 +47,27 @@ import dev.victorc.sunup.core.domain.wakeup.WakeMode
 /** How far along each screen is, for the progress bar. */
 private const val STEPS = 5f
 
-/** Mockup 1. */
+/** Mockup 1, with "I already have an account" (mockup M7) for a new phone. */
 @Composable
-internal fun WelcomeScreen(onStart: () -> Unit) {
+internal fun WelcomeScreen(onStart: () -> Unit, onHaveAccount: () -> Unit) {
     val colors = SunupTheme.colors
     OnboardingFrame(
         progress = null,
         onBack = {},
         centered = true,
-        bottom = { SunupButton(text = "Get started", onClick = onStart, modifier = Modifier.riseIn(3)) },
+        bottom = {
+            SunupButton(text = "Get started", onClick = onStart, modifier = Modifier.riseIn(3))
+            SunupTextButton(text = "I already have an account", onClick = onHaveAccount, modifier = Modifier.riseIn(4))
+            Text(
+                "Signing in brings back your decks, alarms and streak.",
+                style = SunupTheme.typography.bodySmall,
+                color = colors.inkMuted,
+                textAlign = TextAlign.Center,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .riseIn(4),
+            )
+        },
     ) {
         Column(
             modifier = Modifier.fillMaxWidth(),
@@ -248,14 +261,21 @@ internal fun PromiseScreen(state: OnboardingState, onAction: (OnboardingAction) 
 
 /** Mockup C1. */
 @Composable
-internal fun PermissionsScreen(state: OnboardingState, onAction: (OnboardingAction) -> Unit, onBack: () -> Unit, onContinue: () -> Unit) {
+internal fun PermissionsScreen(
+    state: OnboardingState,
+    onAction: (OnboardingAction) -> Unit,
+    onBack: () -> Unit,
+    onContinue: () -> Unit,
+    /** Null: no progress bar and no Back (after a restore). */
+    progress: Float? = 4 / STEPS,
+) {
     val colors = SunupTheme.colors
     val spacing = SunupTheme.spacing
     val phone = rememberPhonePermissions()
     val ready = phone.needed.count { it in phone.granted }
 
     OnboardingFrame(
-        progress = 4 / STEPS,
+        progress = progress,
         onBack = onBack,
         bottom = {
             SunupButton(

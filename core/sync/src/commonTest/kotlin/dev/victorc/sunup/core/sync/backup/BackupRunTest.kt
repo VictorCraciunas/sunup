@@ -248,6 +248,24 @@ class BackupRunTest {
     }
 
     @Test
+    fun nothingIsBackedUpBeforeTheFirstRunIsDone() = runTest {
+        // Signing in on a new phone happens before restore: backing up then would send the new
+        // phone's defaults over the backup that is about to be restored.
+        settings.onboardingDone = false
+        source.changes = changes(decks = 1)
+        val repository = repository()
+
+        repository.backUpNow()
+        assertThat(server.sent).isEmpty()
+        assertThat(marks.get("u1")).isNull()
+        assertThat(repository.state.value).isEqualTo(BackupState.On(null))
+
+        settings.onboardingDone = true
+        repository.backUpNow()
+        assertThat(server.sent).containsExactly("decks" to 1, "app_settings" to 1)
+    }
+
+    @Test
     fun signedOutThereIsNoBackup() = runTest {
         account.state.value = AccountState.SignedOut
         val repository = repository()
@@ -302,6 +320,10 @@ private class TestServer : BackupServer {
         if (table == failOn) throw IllegalStateException("the server said no")
         deleted += table to ids
     }
+
+    override suspend fun select(table: String, orderBy: List<String>, from: Long, to: Long): JsonArray = JsonArray(emptyList())
+
+    override suspend fun deleteAll(table: String, userId: String) = Unit
 }
 
 private class TestSource : BackupSource {
@@ -327,7 +349,8 @@ private class TestMarks : BackupMarks {
 
 private class TestSettings : AppSettingsRepository {
     var info = MorningInfoSettings()
-    override fun observeOnboardingDone(): Flow<Boolean> = flowOf(true)
+    var onboardingDone = true
+    override fun observeOnboardingDone(): Flow<Boolean> = flowOf(onboardingDone)
     override suspend fun setOnboardingDone(): EmptyResult<DataError.Local> = Result.Success(Unit)
     override fun observeMorningInfo(): Flow<MorningInfoSettings> = flowOf(info)
     override suspend fun setShowWeather(on: Boolean): EmptyResult<DataError.Local> = Result.Success(Unit)

@@ -4,10 +4,14 @@ import io.github.jan.supabase.SupabaseClient
 import io.github.jan.supabase.auth.auth
 import io.github.jan.supabase.auth.status.SessionStatus
 import io.github.jan.supabase.postgrest.from
+import io.github.jan.supabase.postgrest.query.Columns
+import io.github.jan.supabase.postgrest.query.Order
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.jsonArray
 
 /** Whether a request sent now would carry the person's sign-in. */
 internal enum class ServerReady {
@@ -31,6 +35,15 @@ internal interface BackupServer {
 
     /** Removes the person's rows with these [ids] from [table]; ids that aren't there are fine. Throws on failure. */
     suspend fun delete(table: String, ids: List<String>)
+
+    /**
+     * The person's rows of [table] from position [from] to [to] (both included), sorted by
+     * [orderBy] (the primary key, so pages never skip or repeat a row). Throws on failure.
+     */
+    suspend fun select(table: String, orderBy: List<String>, from: Long, to: Long): JsonArray
+
+    /** Removes all of [userId]'s rows from [table]. Throws on failure. */
+    suspend fun deleteAll(table: String, userId: String)
 }
 
 internal class SupabaseBackupServer(private val client: SupabaseClient) : BackupServer {
@@ -66,6 +79,21 @@ internal class SupabaseBackupServer(private val client: SupabaseClient) : Backup
         // Row Level Security keeps it to the signed-in person's own rows.
         client.from(table).delete {
             filter { isIn("id", ids) }
+        }
+    }
+
+    override suspend fun select(table: String, orderBy: List<String>, from: Long, to: Long): JsonArray {
+        // Row Level Security answers with the signed-in person's rows only.
+        val result = client.from(table).select(Columns.ALL) {
+            orderBy.forEach { column -> order(column, Order.ASCENDING) }
+            range(from, to)
+        }
+        return Json.parseToJsonElement(result.data).jsonArray
+    }
+
+    override suspend fun deleteAll(table: String, userId: String) {
+        client.from(table).delete {
+            filter { eq("user_id", userId) }
         }
     }
 

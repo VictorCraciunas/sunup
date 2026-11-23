@@ -142,6 +142,24 @@ internal fun WakeSessionEntity.toRow() = WakeSessionRow(id, alarmId, epochDay, r
 
 internal fun AlarmEntity.toRow() = AlarmRow(id, minuteOfDay, repeatDays, enabled, label, deckId, mode, preAlarm, createdAt, updatedAt, deletedAt)
 
+internal fun DeckRow.toEntity() = DeckEntity(
+    id, name, kind, targetLanguage, nativeLanguage, bothDirections, newCardsPerDay, allowedGames,
+    examEpochDay, builtInPackId, createdAt, updatedAt, deletedAt,
+)
+
+internal fun NoteRow.toEntity() = NoteEntity(
+    id, deckId, type, front, back, acceptedAnswers, example, exampleTranslation, hint, explanation,
+    wrongAnswers, game, isTrue, pairs, createdAt, updatedAt, deletedAt,
+)
+
+internal fun ReviewStateRow.toEntity() = ReviewStateEntity(noteId, direction, step, level, dueEpochDay, reviews, lapses, updatedAt, deletedAt)
+
+internal fun ReviewLogRow.toEntity() = ReviewLogEntity(id, noteId, direction, game, grade, context, reviewedAt, durationMillis, updatedAt, deletedAt)
+
+internal fun WakeSessionRow.toEntity() = WakeSessionEntity(id, alarmId, epochDay, rangAt, outcome, upAt, silencingCards, bonusCards, updatedAt, deletedAt)
+
+internal fun AlarmRow.toEntity() = AlarmEntity(id, minuteOfDay, repeatDays, enabled, label, deckId, mode, preAlarm, createdAt, updatedAt, deletedAt)
+
 /** How many rows go in one request: a first backup can hold thousands of answers. */
 internal const val BACKUP_BATCH = 500
 

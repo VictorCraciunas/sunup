@@ -19,6 +19,8 @@ kotlin {
             implementation(libs.androidx.lifecycle.runtimeCompose)
             // onboardingGraph(), added to App's NavHost.
             implementation(libs.androidx.navigation.compose)
+            // The phone's Back during restore.
+            implementation(libs.compose.ui.backhandler)
             implementation(libs.kotlinx.serialization.json)
             implementation(project.dependencies.platform(libs.koin.bom))
             implementation(libs.koin.core)

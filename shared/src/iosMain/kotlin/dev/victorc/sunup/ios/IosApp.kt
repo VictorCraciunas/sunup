@@ -11,6 +11,7 @@ import dev.victorc.sunup.core.data.SETTINGS_FILE_NAME
 import dev.victorc.sunup.core.data.createSettingsDataStore
 import dev.victorc.sunup.core.data.dataModule
 import dev.victorc.sunup.core.data.morningInfoModule
+import dev.victorc.sunup.core.database.RestoreWriter
 import dev.victorc.sunup.core.database.SunupDatabase
 import dev.victorc.sunup.core.database.buildSunupDatabase
 import dev.victorc.sunup.core.database.iosDatabaseBuilder
@@ -104,6 +105,7 @@ private val iosDatabaseModule = module {
     single { get<SunupDatabase>().reviewLogDao() }
     single { get<SunupDatabase>().alarmDao() }
     single { get<SunupDatabase>().wakeSessionDao() }
+    single { RestoreWriter(get()) }
 }
 
 /** No backup starts while the morning is on screen. */
