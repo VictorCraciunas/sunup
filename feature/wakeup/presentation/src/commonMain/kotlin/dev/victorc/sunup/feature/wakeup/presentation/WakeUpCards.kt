@@ -301,7 +301,14 @@ private fun TypingInput(card: CardUi.Typing, palette: Palette, onAction: (WakeUp
         placeholder = { Text("Your answer") },
         textStyle = SunupTheme.typography.title,
         keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, imeAction = ImeAction.Done),
-        keyboardActions = KeyboardActions(onDone = { onAction(WakeUpAction.OnCheckTyping) }),
+        // Enter checks the answer and puts the keyboard away, so the answer and the buttons are in view.
+        keyboardActions = KeyboardActions(
+            onDone = {
+                onAction(WakeUpAction.OnCheckTyping)
+                focusManager.clearFocus()
+                keyboard?.hide()
+            },
+        ),
         colors = OutlinedTextFieldDefaults.colors(
             focusedTextColor = palette.text,
             unfocusedTextColor = palette.text,
@@ -340,7 +347,11 @@ private fun TypingInput(card: CardUi.Typing, palette: Palette, onAction: (WakeUp
 
     SunupButton(
         text = "Check",
-        onClick = { onAction(WakeUpAction.OnCheckTyping) },
+        onClick = {
+            onAction(WakeUpAction.OnCheckTyping)
+            focusManager.clearFocus()
+            keyboard?.hide()
+        },
         enabled = card.text.isNotBlank(),
     )
     if (card.wrongAttempts > 0) {
