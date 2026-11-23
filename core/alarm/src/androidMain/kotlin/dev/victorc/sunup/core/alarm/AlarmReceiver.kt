@@ -30,6 +30,14 @@ class AlarmReceiver : BroadcastReceiver(), KoinComponent {
             return
         }
 
+        // For now Sunup doesn't ring without its screen, and the screen is opened by a
+        // notification: with notifications off, this alarm stays silent (the ring log says so,
+        // and Home has said so since they were turned off).
+        if (!notificationsAllowed(context)) {
+            skip(alarmId)
+            return
+        }
+
         // Sound first. Nothing below is allowed to delay it.
         AlarmRingingService.start(context, alarmId, expectedAt, soft)
 
@@ -42,6 +50,23 @@ class AlarmReceiver : BroadcastReceiver(), KoinComponent {
             }
         }
     }
+
+    /** Not rung. A repeating alarm is set for its next day as usual, so it rings again once notifications are back. */
+    private fun skip(alarmId: String) {
+        val pending = goAsync()
+        scope.launch {
+            try {
+                store.record(RingEvent(alarmId, RingEvent.Type.SKIPPED, at = Clock.System.now(), note = "notifications off: not rung"))
+                scheduler.onAlarmRang(alarmId)
+            } finally {
+                pending.finish()
+            }
+        }
+    }
+
+    /** If the phone can't say, ring: a check that fails must never cost an alarm. */
+    private fun notificationsAllowed(context: Context): Boolean =
+        runCatching { AlarmPermissions(context).notificationsAllowed() }.getOrDefault(true)
 
     /**
      * Wake-up check while the user is busy in another app: they're awake right now, so don't

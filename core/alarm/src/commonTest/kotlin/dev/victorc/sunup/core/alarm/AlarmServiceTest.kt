@@ -112,6 +112,30 @@ class AlarmServiceTest {
     }
 
     @Test
+    fun withoutNotificationsNoAlarmIsSet() = runTest {
+        // For now Sunup only rings with its screen, and the screen needs notifications.
+        val service = AlarmService(db, scheduler = engine, engine = engine, clock = FixedClock, timeZone = { TimeZone.UTC }, notificationsAllowed = { false })
+
+        val result = service.save(weekdays)
+
+        assertThat(result).isEqualTo(Result.Error(AlarmError.NOTIFICATIONS_OFF))
+        assertThat(db.calls.isEmpty()).isTrue()
+        assertThat(engine.stored["a"]).isNull()
+        assertThat(service.setEnabled(weekdays.copy(enabled = false), enabled = true)).isEqualTo(Result.Error(AlarmError.NOTIFICATIONS_OFF))
+    }
+
+    @Test
+    fun withoutNotificationsAnAlarmCanStillBeTurnedOff() = runTest {
+        service.save(weekdays)
+        val noNotifications = AlarmService(db, scheduler = engine, engine = engine, clock = FixedClock, timeZone = { TimeZone.UTC }, notificationsAllowed = { false })
+
+        val result = noNotifications.setEnabled(weekdays, enabled = false)
+
+        assertThat(result).isEqualTo(Result.Success(null))
+        assertThat(engine.stored["a"]?.enabled).isEqualTo(false)
+    }
+
+    @Test
     fun aFailedDatabaseWriteStillRings() = runTest {
         db.failSaves = true
 

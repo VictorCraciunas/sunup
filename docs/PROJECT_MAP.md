@@ -261,6 +261,7 @@ Saving goes through `AlarmService` in `core:alarm`.
 | `presentation/AlarmsModule.kt` | Koin `alarmsModule` (Home, list, editor) |
 
 ## `feature:decks`: making decks and cards
+| `presentation/AlarmScreenWarning.kt` (+ `androidMain` / `iosMain`) | `rememberAlarmScreenCheck()` and Home's "Your alarm can't open its screen" card: notifications or show-over-lock-screen off on Android, with the button to the setting |
 
 | File | What's in it |
 |---|---|

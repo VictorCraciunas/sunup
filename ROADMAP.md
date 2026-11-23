@@ -19,6 +19,8 @@ Ticked once it has worked on a real phone (see the test results below); the rest
 - [x] `setAlarmClock()` scheduling, `USE_EXACT_ALARM` (Android 13+)
 - [x] Foreground service (`systemExempted`) that starts the sound first. Not checked yet: the soft-to-loud ramp heard all the way, the beep fallback
 - [x] Full-screen ringing screen over the lock screen. Not checked yet: ringing as a notification without that permission
+- [x] Home warns when a ringing alarm can't open its screen (notifications off, or show over lock screen not allowed), with a button to the setting. Found on a phone: with notifications off the alarm rang with no screen
+- [x] For now, no notifications means no alarm (Android): saving or switching one on fails, and an alarm already set stays silent (ring log: "notifications off: not rung"). Decided 2026-11-23: an alarm with no screen was a bad experience. Revisit with a ringing screen that doesn't need notifications ("Display over other apps")
 - [ ] Reschedule after reboot, time or time zone change, and app update; a one-off alarm missed while the phone was off is turned off
 - [ ] Direct boot: alarms and the ring log live in device-protected storage (one card for the ringing screen comes in M3)
 - [x] Ring log of scheduled vs. actual ring time, shown in the temporary Alarm test bench

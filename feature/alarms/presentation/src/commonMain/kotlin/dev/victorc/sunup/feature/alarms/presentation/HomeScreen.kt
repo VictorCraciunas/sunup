@@ -109,12 +109,24 @@ fun HomeRoot(
             }
         }
     }
-    HomeScreen(state, viewModel::onAction, canPreview = onPreview != null, permissions = rememberMorningPermissions())
+    HomeScreen(
+        state,
+        viewModel::onAction,
+        canPreview = onPreview != null,
+        permissions = rememberMorningPermissions(),
+        alarmScreen = rememberAlarmScreenCheck(),
+    )
 }
 
 // TODO(M4): move user-facing text to string resources once localization is set up.
 @Composable
-fun HomeScreen(state: HomeState, onAction: (HomeAction) -> Unit, canPreview: Boolean, permissions: MorningPermissions) {
+fun HomeScreen(
+    state: HomeState,
+    onAction: (HomeAction) -> Unit,
+    canPreview: Boolean,
+    permissions: MorningPermissions,
+    alarmScreen: AlarmScreenCheck = AlarmScreenCheck(problem = null, fix = {}),
+) {
     val colors = SunupTheme.colors
     val spacing = SunupTheme.spacing
     // With no alarm yet, the "No alarm set" card has the Add alarm button.
@@ -163,6 +175,10 @@ fun HomeScreen(state: HomeState, onAction: (HomeAction) -> Unit, canPreview: Boo
 
             state.message?.let { Message(it, onDismiss = { onAction(HomeAction.OnDismissMessage) }) }
             if (!state.loading) {
+                // A ringing alarm that can't open its screen (notifications off, say) only rings:
+                // say so where it's seen, with the way to fix it.
+                alarmScreen.problem?.let { AlarmScreenWarningCard(it, onFix = alarmScreen.fix) }
+
                 val alarm = state.alarm
                 if (alarm != null) {
                     AlarmCard(alarm, state.alarmCount, onAction, Modifier.riseIn(0))

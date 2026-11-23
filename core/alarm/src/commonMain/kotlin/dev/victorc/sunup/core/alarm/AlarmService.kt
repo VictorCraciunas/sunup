@@ -19,6 +19,12 @@ enum class AlarmError : Error {
 
     /** It will ring, but the app couldn't save its settings (deck, mode). */
     NOT_SAVED,
+
+    /**
+     * Android: notifications are off for Sunup. The ringing screen is opened by a notification,
+     * so for now no alarm is set without them (and none rings, see AlarmReceiver).
+     */
+    NOTIFICATIONS_OFF,
 }
 
 /** An alarm and when it rings next. */
@@ -30,6 +36,10 @@ data class NextAlarm(val alarm: WakeAlarm, val at: Instant)
  * which is what actually rings and is readable before the first unlock.
  *
  * Rule #1: the engine is always told first, so a failed database write can never cost an alarm.
+ *
+ * @param notificationsAllowed Android: whether Sunup may show notifications. Without them no
+ *   alarm is set or turned on (an alarm that rang with no screen was a bad experience); turning
+ *   one off always works. iPhone: always true, AlarmKit shows the alarm.
  */
 class AlarmService(
     private val alarms: WakeAlarmRepository,
@@ -37,6 +47,7 @@ class AlarmService(
     private val engine: AlarmStore,
     private val clock: Clock,
     private val timeZone: () -> TimeZone = { TimeZone.currentSystemDefault() },
+    private val notificationsAllowed: () -> Boolean = { true },
 ) {
 
     fun observe(): Flow<List<WakeAlarm>> = alarms.observeAll()
@@ -45,6 +56,8 @@ class AlarmService(
 
     /** Schedules [alarm] and saves it. Success holds the next ring time (null when it's off). */
     suspend fun save(alarm: WakeAlarm): Result<Instant?, AlarmError> {
+        // Nothing is set at all, so it's plain there is no alarm, rather than one that rings blind.
+        if (alarm.enabled && !notificationsAllowed()) return Result.Error(AlarmError.NOTIFICATIONS_OFF)
         val next = when (val scheduled = scheduler.schedule(alarm.toEngine())) {
             is Result.Success -> scheduled.data
             is Result.Error -> return Result.Error(scheduled.error.toAlarmError())

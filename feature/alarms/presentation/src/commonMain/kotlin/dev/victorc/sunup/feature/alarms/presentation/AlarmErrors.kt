@@ -9,4 +9,5 @@ internal fun AlarmError.message(): String = when (this) {
             "(Android: \"Alarms & reminders\")."
     AlarmError.NOT_SCHEDULED -> "The phone didn't accept this alarm. Try again."
     AlarmError.NOT_SAVED -> "The alarm will ring, but its settings didn't save. Open it and save again."
+    AlarmError.NOTIFICATIONS_OFF -> "Sunup needs notifications to wake you. Turn them on for Sunup, then try again."
 }

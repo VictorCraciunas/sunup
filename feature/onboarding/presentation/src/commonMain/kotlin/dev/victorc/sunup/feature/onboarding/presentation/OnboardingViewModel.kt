@@ -156,6 +156,7 @@ class OnboardingViewModel(
                 is Result.Error -> when (saved.error) {
                     AlarmError.EXACT_ALARMS_NOT_ALLOWED -> EXACT_ALARMS_PROBLEM
                     AlarmError.NOT_SCHEDULED -> NOT_SCHEDULED_PROBLEM
+                    AlarmError.NOTIFICATIONS_OFF -> NOTIFICATIONS_PROBLEM
                     // It rings; only its settings were lost. Carry on.
                     AlarmError.NOT_SAVED -> null
                 }
@@ -189,3 +190,5 @@ private val TEST_ALARM_DELAY = 10.seconds
 private const val EXACT_ALARMS_PROBLEM =
     "Sunup isn't allowed to set alarms yet. Go back and allow alarms, then try again."
 private const val NOT_SCHEDULED_PROBLEM = "The phone didn't accept the alarm. Please try again."
+private const val NOTIFICATIONS_PROBLEM =
+    "Sunup needs notifications to wake you. Go back and allow notifications, then try again."

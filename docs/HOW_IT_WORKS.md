@@ -29,6 +29,8 @@ Onboarding shows again only if the app's data is cleared. If remembering "done" 
 
 After the first run the app opens on **Home**, the Alarm tab (the original Home mockup):
 
+- **"Your alarms won't ring"** (Android, a yellow card above the alarm card) when notifications are off for Sunup, with **Turn on notifications** (Sunup's notification settings). For now **no notifications means no alarm** (see Setting alarms). Once they're on, the card asks instead for **show over the lock screen** on Android 14+ if that isn't allowed ("Your alarm can't open its screen", **Allow it**): there the alarm still rings and shows a notification to tap. The card is checked again each time the app comes back, and goes away by itself once the setting is on. Not on an iPhone, where AlarmKit shows the alarm.
+
 - **Top:** "sunup", the streak (Pip and "12": sunrises in a row), the number of cards answered in every morning (bonus cards included), and the **account button**: your avatar (first letter, in your colour) when signed in, a person outline otherwise. It opens the account screens (see Account). On a build without Supabase keys the button isn't there.
 - **Alarm card** (big, indigo): the alarm that rings next, with "Today", "Tomorrow" or the weekday, its time, days, deck and mode, and an on/off switch. Switching it off on Home keeps it on the card as "Off · enjoy the sleep-in" (so it doesn't jump to another alarm under your finger) until you leave Home; when you come back, the card shows the next alarm to ring again. With every alarm off, it shows the earliest one, off. (The alarm list is sorted by time of day; Home picks by the next ring, so days matter.) Tapping the card opens the **alarm list**; "All 3 ›" in its corner says so ("Alarms ›" with one alarm). No alarms at all: "No alarm set" and **Add alarm**.
 - **New alarm** (yellow, floating in the bottom right corner, mockup F3): opens the editor on a new alarm. It stays in place while Home scrolls. Hidden while there are no alarms: the "No alarm set" card has **Add alarm** then.
@@ -88,6 +90,8 @@ The **alarm list** (from Home's alarm card): each alarm's time, days, deck and m
 If Android doesn't allow exact alarms, saving fails with a message pointing to "Alarms & reminders" in the phone's settings.
 
 ## The morning, step by step
+**No notifications, no alarm (Android, for now):** the ringing screen is opened by a notification, and an alarm that only rang, with no screen until the app was opened, was a bad experience. So while notifications are off for Sunup, saving an alarm that is on, or switching one on, fails with "Sunup needs notifications to wake you", on Home, in the list, in the editor and at the end of the first run; switching one off always works. An alarm that was already set doesn't ring while they're off: the ring log says "notifications off: not rung", a repeating alarm is set for its next day as usual and rings again once they're back on, and a one-off one is used up. Home's yellow card says all this as soon as they're off. The iPhone is unaffected.
+
 
 1. **The alarm rings.** Starts soft and gets louder over about 50 seconds, on the alarm volume (rings in silent mode). Vibrates. Shows the ringing screen over the lock screen (mockup 6): the day and time, Pip rising from behind a hill with rings pulsing around it and stars twinkling, "Good morning! 1 quick card and the day is yours." (3 for Heavy sleeper), and **I'm up, let's go**, which opens the first card. No snooze. Previews and the test alarm show it too (previews say "no sound, nothing saved"); the wake-up check's re-ring skips it.
 2. **Silencing card(s).** Answer right to stop the alarm. A wrong answer keeps it ringing; try again.
@@ -185,6 +189,7 @@ Users don't write notes for Sunup to turn into games any more; they make **cards
 
 - A missed alarm is the one unforgivable bug.
 - The sound starts first; nothing on the ring path waits for the database, the network or the UI.
+- Exception, for now (Android): with notifications off no alarm is set or rung, and Home says so (see Setting alarms). If the phone can't tell whether they're allowed, the alarm rings.
 - Alarms and the ring log live in storage readable before the first unlock after a reboot.
 - Alarms are re-registered after reboot, time or time zone change, and app update. A one-off alarm missed while the phone was off is turned off, not moved to tomorrow.
 - A ringing alarm stops on its own after 15 minutes (logged as TIMED_OUT).

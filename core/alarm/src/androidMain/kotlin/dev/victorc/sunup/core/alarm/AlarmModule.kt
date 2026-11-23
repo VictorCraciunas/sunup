@@ -20,7 +20,10 @@ val alarmModule = module {
     single { AlarmPermissions(androidContext()) }
     // Used by the alarm screens and onboarding. Needs WakeAlarmRepository and Clock from dataModule;
     // a factory, so nothing on the ring path ever opens the database because of it.
-    factory { AlarmService(alarms = get(), scheduler = get(), engine = get(), clock = get()) }
+    factory {
+        val permissions = get<AlarmPermissions>()
+        AlarmService(alarms = get(), scheduler = get(), engine = get(), clock = get(), notificationsAllowed = permissions::notificationsAllowed)
+    }
 }
 
 /** Device-protected storage can be read after a reboot, before the phone is unlocked. */
