@@ -45,7 +45,7 @@ feature:wakeup:domain ────────► core:domain
 core:alarm ──────────► core:domain
 core:data ───────────► core:domain, core:database
 core:database ───────► core:domain
-core:sync ───────────► core:domain
+core:sync ───────────► core:domain, core:database
 core:geo ────────────► core:domain, core:design-system
 core:design-system ──► (nothing)
 core:domain ─────────► (nothing; only kotlinx libraries)
@@ -80,7 +80,7 @@ Most build errors here ("Unresolved reference", "Cannot access class … check y
 | `core:database` | `core:domain` | coroutines, serialization, Koin, Room (via `sunup.room`) |
 | `core:data` | `core:domain` | `core:database`, coroutines, serialization (forecast), DataStore (settings), Koin (+ koin-android on Android) |
 | `core:design-system` | — | Compose (via `sunup.kmp.compose`) |
-| `core:sync` | `core:domain` | supabase-kt (Auth, Postgrest, Functions), Ktor engine per platform, coroutines, serialization, Koin |
+| `core:sync` | `core:domain` | `core:database` (the backup reads the tables), supabase-kt (Auth, Postgrest, Functions), Ktor engine per platform, coroutines, serialization, Koin |
 | `core:geo` | `core:domain` | `core:design-system`, coroutines, serialization |
 | `feature:account:presentation` | — | `core:domain`, `core:design-system`, coroutines, lifecycle, Koin |
 | `feature:alarms:presentation` | — | `core:alarm`, `core:design-system`, lifecycle, Koin (+ activity-compose on Android, for Home's permission prompts) |
@@ -123,6 +123,8 @@ Most build errors here ("Unresolved reference", "Cannot access class … check y
 | `account/Account.kt` | The optional account: `Profile`, `AvatarColor`, `Privacy` / `FindableBy`, `AccountState` (Unavailable, SignedOut, NeedsProfile, SignedIn), `AccountError` |
 | `account/UsernameRules.kt` | `UsernameRules` (clean, the problems a username can have) and `EmailRules` |
 | `account/AccountRepository.kt` | The account interface the screens use; implemented in `core:sync` |
+| `backup/Backup.kt` | `BackupState` (Off, On, Running, Waiting), `BackupError`, `backupWindow` (which rows the next run sends) |
+| `backup/BackupRepository.kt` | The backup interface the screens use (implemented in `core:sync`); `BackupMarks` (where each person's last backup is remembered), `BackupPause` (an alarm is ringing) |
 | `account/SignInLink.kt` | `sunup://login`, the address the sign-in email's link opens (also in Android's manifest, iOS's Info.plist and Supabase's Redirect URLs) |
 | `wakeup/WakeAlarm.kt` | An alarm as the user sets it up (deck, `WakeMode`, label); `TEST_ALARM_ID` (onboarding's test ring) |
 | `settings/AppSettingsRepository.kt` | Small app settings: whether onboarding is done, the "You're up!" weather and calendar switches |
@@ -163,7 +165,7 @@ Nothing on the ring path may touch the network or the database. Alarms and the r
 |---|---|
 | `commonMain/SunupDatabase.kt` | The Room database and `buildSunupDatabase()` |
 | `commonMain/entity/Entities.kt` | Tables: decks, notes, review_states, review_log, alarms, wake_sessions (all with `updatedAt` / `deletedAt`) |
-| `commonMain/dao/Daos.kt` | All DAOs |
+| `commonMain/dao/Daos.kt` | All DAOs; each has `changedSince` for the backup |
 | `commonMain/mapper/Mappers.kt` | Entity ↔ domain model |
 | `androidMain/DatabaseModule.kt` | Koin `databaseModule` (opened lazily) |
 | `iosMain/IosDatabaseBuilder.kt` | iOS database location |
@@ -178,6 +180,7 @@ Nothing on the ring path may touch the network or the database. Alarms and the r
 | `SampleDeckSeeder.kt` | The sample Spanish deck for the test bench: a card of every game |
 | `GeoDeckSeeder.kt` | Builds a geography deck for a region from the map's country list |
 | `DataStoreAppSettings.kt` | `AppSettingsRepository` on a DataStore file (`settings.preferences_pb`); `createSettingsDataStore` |
+| `DataStoreBackupMarks.kt` | `BackupMarks` in the same file: when each person's last backup fully succeeded |
 | `androidMain/SettingsStoreModule.android.kt` | Koin `settingsStoreModule`: the settings file in the app's files folder |
 | `MetNorwayForecast.kt` | Reads MET Norway's Locationforecast JSON into `WeatherToday` (sky now, temperature, when rain starts today) |
 | `androidMain/MetNorwayWeatherSource.kt` | Approximate location (last known, else a quick network fix) → MET Norway over HTTPS |
@@ -206,9 +209,9 @@ Nothing on the ring path may touch the network or the database. Alarms and the r
 | `components/Pip.kt` | Pip the sun, with moods |
 | `components/SunupAvatar.kt` | `SunupAvatar`: a person's coloured circle with their first letter, or a person outline before there's an account |
 
-## `core:sync`: Supabase (accounts; later backup and friends)
+## `core:sync`: Supabase (accounts and backup; later friends)
 
-The only module that knows Supabase. Never on the ring path: Koin creates it lazily, the first time a screen asks for the account (Home does, when it is first shown), never from the alarm receivers, the alarm service or the ringing screen. Server side: `supabase/` and [SUPABASE.md](SUPABASE.md).
+The only module that knows Supabase. Never on the ring path: Koin creates it lazily, when the app's own screens ask for it (the app's root does, when it is first shown, for the backup), never from the alarm receivers, the alarm service or the ringing screen. Server side: `supabase/` and [SUPABASE.md](SUPABASE.md).
 
 | File | What's in it |
 |---|---|
@@ -219,8 +222,12 @@ The only module that knows Supabase. Never on the ring path: Koin creates it laz
 | `account/ProfileRow.kt` | The `profiles` row and its mapping to `Profile` |
 | `account/AccountErrors.kt` | `accountErrorFor` (Supabase's codes → `AccountError`), `linkError` (why a sign-in link didn't work), `accountState` |
 | `account/UnavailableAccountRepository.kt` | For builds without Supabase keys: no account features, no network |
+| `backup/BackupRows.kt` | One row class per backed-up table (the server's column names), the mappers from the Room rows, `BackupTables` (reads what changed), batches of 500 |
+| `backup/SupabaseBackupRepository.kt` | The backup's rules: one run at a time, table by table, the mark moves only when everything arrived; follows sign-in and sign-out; stops for a ringing alarm (tested in `BackupRunTest`) |
+| `backup/BackupServer.kt` | `BackupServer` and its Supabase side: waits until requests can carry the sign-in (`ServerReady`), then upserts, or removes deleted decks, cards and alarms |
+| `backup/UnavailableBackupRepository.kt` | For builds without Supabase keys: no backup |
 | `androidMain/AndroidManifest.xml` | The `INTERNET` permission |
-| `supabase/migrations/*.sql` (repo root) | The database: `profiles`, its Row Level Security, `username_available` |
+| `supabase/migrations/*.sql` (repo root) | The database: `profiles` and `username_available`; the seven backup tables; Row Level Security on all of them; a removed card's progress goes with it |
 | `supabase/functions/delete-account/index.ts` (repo root) | The Edge Function behind "Delete my account" |
 
 ## `core:geo`: the country map
@@ -239,8 +246,10 @@ The only module that knows Supabase. Never on the ring path: Koin creates it laz
 |---|---|
 | `presentation/SignInViewModel.kt` / `SignInScreens.kt` | `SignInRoot`: what an account gives (M2), the email (K3), then "check your email": tap the link (now, `CONFIRM_BY_LINK`) or the 6-digit code (K4, later); `AccountFrame` (scrolling content, buttons at the bottom) |
 | `presentation/ProfileSetupViewModel.kt` / `ProfileSetupScreen.kt` | `ProfileSetupRoot` (M3): name, @username checked while typing, avatar colour; also "Edit profile" |
-| `presentation/YouViewModel.kt` / `YouScreen.kt` | `YouRoot` (M4): profile, streak and sunrises, sign out, the delete panel (K6). `PrivacyViewModel` / `PrivacyRoot` (M6): who can reach me |
+| `presentation/YouViewModel.kt` / `YouScreen.kt` | `YouRoot` (M4): profile, streak and sunrises, the Backup card (K5), sign out, the delete panel (K6). `PrivacyViewModel` / `PrivacyRoot` (M6): who can reach me |
 | `presentation/AccountText.kt` | Error and username-problem texts, avatar colours, `AccountMessage` (a problem) and `AccountNotice` (good news) |
+| `presentation/BackupText.kt` | `backupUi`: the Backup card's texts for each state ("Last backup: 2 minutes ago") |
+| `presentation/BackupGate.kt` | `BackupWhenOpenedOrLeft`: asks for a backup when the app is opened and when it is left (placed in `App.kt`) |
 | `presentation/AccountModule.kt` | Koin `accountModule` |
 
 ## `feature:alarms`: Home, the alarm list and editor
@@ -252,6 +261,7 @@ Saving goes through `AlarmService` in `core:alarm`.
 | `presentation/HomeViewModel.kt` | Home state (`HomeAlarmUi`, `DeckProgressUi`, `WeekDayUi`, `HomeAccountUi` for the account button), actions, events: the alarm shown on the card, its deck's progress, streak and week from `Streaks` |
 | `presentation/HomeScreen.kt` | `HomeRoot` / `HomeScreen`: streak and cards chips, the alarm card with its switch and "All 3 ›", the floating New alarm button, deck card, This week, Preview button, the "On You're up!" weather and calendar switches |
 | `presentation/MorningPermissions.kt` (+ `androidMain` / `iosMain`) | `rememberMorningPermissions()`: location and calendar allowed?, and the prompts |
+| `presentation/AlarmScreenWarning.kt` (+ `androidMain` / `iosMain`) | `rememberAlarmScreenCheck()` and Home's "Your alarm can't open its screen" card: notifications or show-over-lock-screen off on Android, with the button to the setting |
 | `presentation/AlarmListViewModel.kt` | List state (`AlarmItemUi`), actions, events; runs the sync when the list opens; ticks every minute for "Rings in…" |
 | `presentation/AlarmListScreen.kt` | `AlarmListRoot` / `AlarmListScreen`: Back, title and +, next-alarm banner, alarm cards with switches, empty state, test bench link |
 | `presentation/AlarmEditorViewModel.kt` | Editor state and actions: time, days, mode, deck, save, delete |
@@ -261,7 +271,6 @@ Saving goes through `AlarmService` in `core:alarm`.
 | `presentation/AlarmsModule.kt` | Koin `alarmsModule` (Home, list, editor) |
 
 ## `feature:decks`: making decks and cards
-| `presentation/AlarmScreenWarning.kt` (+ `androidMain` / `iosMain`) | `rememberAlarmScreenCheck()` and Home's "Your alarm can't open its screen" card: notifications or show-over-lock-screen off on Android, with the button to the setting |
 
 | File | What's in it |
 |---|---|

@@ -53,6 +53,9 @@ kotlin {
             dependencies {
                 api(projects.core.domain)
 
+                // The backup reads the phone's tables (rows changed since the last backup).
+                implementation(projects.core.database)
+
                 implementation(project.dependencies.platform(libs.supabase.bom))
                 implementation(libs.supabase.auth)
                 implementation(libs.supabase.postgrest)

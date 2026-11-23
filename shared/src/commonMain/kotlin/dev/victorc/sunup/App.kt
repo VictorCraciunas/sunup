@@ -38,6 +38,7 @@ import dev.victorc.sunup.core.designsystem.components.SunupNavBar
 import dev.victorc.sunup.core.designsystem.theme.SunupTheme
 import dev.victorc.sunup.core.domain.account.AccountState
 import dev.victorc.sunup.core.domain.learning.Game
+import dev.victorc.sunup.feature.account.presentation.BackupWhenOpenedOrLeft
 import dev.victorc.sunup.feature.account.presentation.PrivacyRoot
 import dev.victorc.sunup.feature.account.presentation.ProfileSetupRoot
 import dev.victorc.sunup.feature.account.presentation.SignInRoot
@@ -138,6 +139,9 @@ fun App(
 
 @Composable
 private fun SunupRoot(start: Any, testBench: (@Composable () -> Unit)?, onPreviewMorning: ((String) -> Unit)?) {
+    // Signed in: what changed is sent to the account when the app is opened and when it is left.
+    BackupWhenOpenedOrLeft()
+
     val navController = rememberNavController()
     val entry by navController.currentBackStackEntryAsState()
     val destination = entry?.destination

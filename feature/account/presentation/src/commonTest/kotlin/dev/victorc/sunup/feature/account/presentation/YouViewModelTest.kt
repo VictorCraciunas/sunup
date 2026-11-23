@@ -17,6 +17,7 @@ import dev.victorc.sunup.core.domain.account.AvatarColor
 import dev.victorc.sunup.core.domain.account.FindableBy
 import dev.victorc.sunup.core.domain.account.Privacy
 import dev.victorc.sunup.core.domain.account.Profile
+import dev.victorc.sunup.core.domain.backup.BackupState
 import dev.victorc.sunup.core.domain.wakeup.WakeSession
 import dev.victorc.sunup.core.domain.wakeup.WakeSessionRepository
 import kotlin.test.AfterTest
@@ -52,7 +53,29 @@ class YouViewModelTest {
     @AfterTest
     fun tearDown() = Dispatchers.resetMain()
 
-    private fun viewModel() = YouViewModel(account, NoSessions(), Clock.System)
+    private val backup = FakeBackupRepository()
+
+    private fun viewModel() = YouViewModel(account, NoSessions(), backup, Clock.System)
+
+    @Test
+    fun showsTheBackup() = runTest(dispatcher) {
+        val viewModel = viewModel()
+        runCurrent()
+        assertThat(viewModel.state.value.backup?.title).isEqualTo("Backup is on")
+
+        backup.state.value = BackupState.Running(changes = 3)
+        runCurrent()
+        assertThat(viewModel.state.value.backup?.detail).isEqualTo("3 changes to send")
+    }
+
+    @Test
+    fun backUpNowAsksTheRepository() = runTest(dispatcher) {
+        val viewModel = viewModel()
+        runCurrent()
+        viewModel.onAction(YouAction.OnBackUpNow)
+        runCurrent()
+        assertThat(backup.backUpNows).isEqualTo(1)
+    }
 
     @Test
     fun showsTheProfile() = runTest(dispatcher) {

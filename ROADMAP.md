@@ -110,10 +110,10 @@ Decided 2026-11-22: a normal account with a profile (mockup row M), not backup o
 - [ ] Apple and Google sign-in (needs the paid Apple Developer account and Google's keys)
 - [x] For now, sign in by tapping the link in Supabase's built-in email (`sunup://login` opens the app; `CONFIRM_BY_LINK` in `SignInViewModel.kt`). Only the Supabase organization's own email addresses receive it, about 2 emails an hour
 - [ ] Before real users: a domain and an email sender (for example Resend), the code in the email texts, then `CONFIRM_BY_LINK = false` (the 6-digit code page is built; commit 728ce71 is the code-only version). Since June 2026 a Free Supabase project can't change its email texts without its own sender; details in `docs/SUPABASE.md`, sections 3 and 5
-- [ ] Tables mirroring Room's (decks, cards, alarms, review states, mornings), each row with the user's id; row-level security so people only see their own rows
-- [ ] Back up rows changed since the last upload (`updatedAt`, deletions through `deletedAt`), in the background, never while an alarm rings
+- [x] Tables mirroring Room's (decks, cards, card progress, answers, mornings, alarms, the "You're up!" switches), each row with the user's id; row-level security so people only see their own rows (`supabase/migrations/20261122000002_backup.sql`)
+- [x] Back up rows changed since the last upload (`updatedAt`; a deck, card or alarm deleted on the phone is removed from the account, decided 2026-11-23: one phone per person), when the app is opened and when it is left, never while an alarm rings; the Backup card on You (mockup K5's states). Not yet: a background job (Android WorkManager, iOS background task), so that a morning answered from the alarm screen and changes made just before leaving are sent without opening the app again
 - [ ] Restore on a new phone: sign in, download, then set every alarm again through `AlarmService.save`
-- [ ] Backup's place on You (states from mockup K5), and "I already have an account" on onboarding's welcome screen (M7), then restore (L2, L3)
+- [ ] "I already have an account" on onboarding's welcome screen (M7), then restore (L2, L3)
 - [x] (untested) Delete my account (the `delete-account` Edge Function deletes the user and, by cascade, their rows; required by both stores)
 - [ ] Privacy policy updated for accounts
 - [ ] Later in v1.1: Anki and CSV import, through the same importer as Import with your own AI

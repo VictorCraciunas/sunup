@@ -25,6 +25,10 @@ interface DeckDao {
 
     @Query("UPDATE decks SET deletedAt = :now, updatedAt = :now WHERE id = :id")
     suspend fun softDelete(id: String, now: Long)
+
+    /** For the backup: every deck changed at or after [since], deleted ones too. */
+    @Query("SELECT * FROM decks WHERE updatedAt >= :since ORDER BY updatedAt")
+    suspend fun changedSince(since: Long): List<DeckEntity>
 }
 
 @Dao
@@ -55,6 +59,21 @@ interface NoteDao {
 
     @Query("UPDATE notes SET deletedAt = :now, updatedAt = :now WHERE deckId = :deckId AND deletedAt IS NULL")
     suspend fun softDeleteInDeck(deckId: String, now: Long)
+
+    /**
+     * For the backup: every card changed at or after [since], deleted ones too. The cards of
+     * map decks (the countries) are left out: they come with the app, and their ids can
+     * change when the map does.
+     */
+    @Query(
+        """
+        SELECT n.* FROM notes n
+        LEFT JOIN decks d ON d.id = n.deckId
+        WHERE n.updatedAt >= :since AND (d.kind IS NULL OR d.kind != 'GEOGRAPHY')
+        ORDER BY n.updatedAt
+        """,
+    )
+    suspend fun changedSince(since: Long): List<NoteEntity>
 }
 
 /** How many cards a deck has, for the deck list. */
@@ -104,6 +123,10 @@ interface ReviewStateDao {
         """,
     )
     fun observeInDeck(deckId: String): Flow<List<ReviewStateEntity>>
+
+    /** For the backup: every card's progress changed at or after [since]. */
+    @Query("SELECT * FROM review_states WHERE updatedAt >= :since ORDER BY updatedAt")
+    suspend fun changedSince(since: Long): List<ReviewStateEntity>
 }
 
 @Dao
@@ -119,6 +142,10 @@ interface ReviewLogDao {
 
     @Query("SELECT * FROM review_log WHERE deletedAt IS NULL ORDER BY reviewedAt")
     fun observeAll(): Flow<List<ReviewLogEntity>>
+
+    /** For the backup: every answer written at or after [since]. */
+    @Query("SELECT * FROM review_log WHERE updatedAt >= :since ORDER BY updatedAt")
+    suspend fun changedSince(since: Long): List<ReviewLogEntity>
 }
 
 @Dao
@@ -134,6 +161,10 @@ interface AlarmDao {
 
     @Query("UPDATE alarms SET deletedAt = :now, updatedAt = :now WHERE id = :id")
     suspend fun softDelete(id: String, now: Long)
+
+    /** For the backup: every alarm changed at or after [since], deleted ones too. */
+    @Query("SELECT * FROM alarms WHERE updatedAt >= :since ORDER BY updatedAt")
+    suspend fun changedSince(since: Long): List<AlarmEntity>
 }
 
 @Dao
@@ -143,4 +174,8 @@ interface WakeSessionDao {
 
     @Query("SELECT * FROM wake_sessions WHERE deletedAt IS NULL ORDER BY rangAt DESC")
     fun observeAll(): Flow<List<WakeSessionEntity>>
+
+    /** For the backup: every morning changed at or after [since]. */
+    @Query("SELECT * FROM wake_sessions WHERE updatedAt >= :since ORDER BY updatedAt")
+    suspend fun changedSince(since: Long): List<WakeSessionEntity>
 }

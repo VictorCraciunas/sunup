@@ -8,6 +8,8 @@ import dev.victorc.sunup.core.domain.account.AccountState
 import dev.victorc.sunup.core.domain.account.FindableBy
 import dev.victorc.sunup.core.domain.account.Privacy
 import dev.victorc.sunup.core.domain.account.Profile
+import dev.victorc.sunup.core.domain.backup.BackupRepository
+import dev.victorc.sunup.core.domain.backup.BackupState
 import dev.victorc.sunup.core.domain.wakeup.Streaks
 import dev.victorc.sunup.core.domain.wakeup.WakeOutcome
 import dev.victorc.sunup.core.domain.wakeup.WakeSession
@@ -35,6 +37,8 @@ data class YouState(
     val streak: Int = 0,
     /** Days ever woken up by answering. */
     val sunrises: Int = 0,
+    /** The Backup card; null when there is no backup to show. */
+    val backup: BackupUi? = null,
     /** The "Delete your account?" panel is open. */
     val confirmingDelete: Boolean = false,
     val busy: Boolean = false,
@@ -46,6 +50,9 @@ data class YouState(
 sealed interface YouAction {
     data object OnEdit : YouAction
     data object OnPrivacy : YouAction
+
+    /** "Back up now" and "Try again". */
+    data object OnBackUpNow : YouAction
     data object OnSignOut : YouAction
     data object OnDelete : YouAction
     data object OnConfirmDelete : YouAction
@@ -63,6 +70,7 @@ sealed interface YouEvent {
 class YouViewModel(
     private val account: AccountRepository,
     sessions: WakeSessionRepository,
+    private val backup: BackupRepository,
     private val clock: Clock,
     private val timeZone: () -> TimeZone = { TimeZone.currentSystemDefault() },
 ) : ViewModel() {
@@ -74,10 +82,10 @@ class YouViewModel(
     val events = _events.receiveAsFlow()
 
     init {
-        combine(account.state, sessions.observeAll().catch { emit(emptyList()) }) { accountState, sessionList ->
-            accountState to sessionList
+        combine(account.state, sessions.observeAll().catch { emit(emptyList()) }, backup.state) { accountState, sessionList, backupState ->
+            Triple(accountState, sessionList, backupState)
         }
-            .onEach { (accountState, sessionList) -> show(accountState, sessionList) }
+            .onEach { (accountState, sessionList, backupState) -> show(accountState, sessionList, backupState) }
             .launchIn(viewModelScope)
     }
 
@@ -85,6 +93,8 @@ class YouViewModel(
         when (action) {
             YouAction.OnEdit -> send(YouEvent.EditProfile)
             YouAction.OnPrivacy -> send(YouEvent.OpenPrivacy)
+            // The card follows the repository's state by itself.
+            YouAction.OnBackUpNow -> viewModelScope.launch { backup.backUpNow() }
             YouAction.OnBack -> send(YouEvent.Close)
             YouAction.OnSignOut -> signOut()
             // Asks first: nothing is deleted until the panel's button.
@@ -95,7 +105,7 @@ class YouViewModel(
         }
     }
 
-    private fun show(accountState: AccountState, sessionList: List<WakeSession>) {
+    private fun show(accountState: AccountState, sessionList: List<WakeSession>, backupState: BackupState) {
         if (accountState !is AccountState.SignedIn) {
             // Signed out or deleted (here or elsewhere): nothing left to show.
             _state.update { it.copy(profile = null, confirmingDelete = false, busy = false, signingOut = false) }
@@ -107,6 +117,7 @@ class YouViewModel(
             it.copy(
                 profile = accountState.profile,
                 email = accountState.email,
+                backup = backupUi(backupState, clock.now().toEpochMilliseconds(), timeZone()),
                 streak = Streaks.current(sessionList, today),
                 sunrises = sessionList.filter { session -> session.outcome == WakeOutcome.UP }.map { session -> session.date }.distinct().size,
             )

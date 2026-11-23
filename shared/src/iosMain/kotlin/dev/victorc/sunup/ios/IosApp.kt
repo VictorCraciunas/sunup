@@ -16,6 +16,7 @@ import dev.victorc.sunup.core.database.buildSunupDatabase
 import dev.victorc.sunup.core.database.iosDatabaseBuilder
 import dev.victorc.sunup.core.domain.account.AccountRepository
 import dev.victorc.sunup.core.domain.account.SignInLink
+import dev.victorc.sunup.core.domain.backup.BackupPause
 import dev.victorc.sunup.core.sync.syncModule
 import dev.victorc.sunup.feature.account.presentation.accountModule
 import dev.victorc.sunup.feature.alarms.presentation.alarmsModule
@@ -57,6 +58,7 @@ fun startSunup(alarmKit: AlarmKitBridge, sound: MorningSoundBridge) {
             morningInfoModule,
             dataModule,
             syncModule,
+            iosBackupPauseModule,
             accountModule,
             alarmsModule,
             decksModule,
@@ -102,6 +104,11 @@ private val iosDatabaseModule = module {
     single { get<SunupDatabase>().reviewLogDao() }
     single { get<SunupDatabase>().alarmDao() }
     single { get<SunupDatabase>().wakeSessionDao() }
+}
+
+/** No backup starts while the morning is on screen. */
+private val iosBackupPauseModule = module {
+    single<BackupPause> { BackupPause { IosMorning.open.value != null } }
 }
 
 /** Android's settingsStoreModule: the small settings file, in Documents. */

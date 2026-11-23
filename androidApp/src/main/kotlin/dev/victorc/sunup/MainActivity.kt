@@ -36,7 +36,7 @@ class MainActivity : ComponentActivity() {
     private val atlasSource: GeoAtlasSource by inject()
     private val decks: DeckRepository by inject()
 
-    // Only asked for when a sign-in link arrives: the account is never part of starting the app.
+    // Looked up only when a sign-in link arrives (lazy).
     private val account: AccountRepository by inject()
 
     /** Opened by the sign-in link while the app was already open. */

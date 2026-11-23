@@ -106,10 +106,24 @@ private fun YouBody(profile: Profile, state: YouState, onAction: (YouAction) -> 
         Stat("${state.sunrises}", if (state.sunrises == 1) "sunrise" else "sunrises", colors.daySky, colors.indigo)
     }
 
-    Column(Modifier.riseIn(2), verticalArrangement = Arrangement.spacedBy(spacing.sm)) {
-        SunupFieldLabel("Backup")
-        RowsCard {
-            InfoRow(title = "Backup comes in the next update", detail = "Your decks, alarms and streak, kept safe for a new phone")
+    state.backup?.let { backup ->
+        Column(Modifier.riseIn(2), verticalArrangement = Arrangement.spacedBy(spacing.sm)) {
+            SunupFieldLabel("Backup")
+            RowsCard {
+                InfoRow(
+                    title = backup.title,
+                    detail = backup.detail,
+                    titleColor = when (backup.tone) {
+                        BackupTone.GOOD -> colors.onCorrectContainer
+                        BackupTone.BUSY -> colors.indigo
+                        BackupTone.WAITING -> colors.onSunSoft
+                    },
+                )
+                backup.button?.let { label ->
+                    Divider()
+                    InfoRow(title = label, titleColor = colors.indigo, onClick = { onAction(YouAction.OnBackUpNow) })
+                }
+            }
         }
     }
 

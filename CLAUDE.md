@@ -29,7 +29,7 @@ All versions live in `gradle/libs.versions.toml`; never hardcode a version in a 
 :core:data                     Repository implementations, settings (DataStore), sample and geography deck seeders
 :core:design-system            SunupTheme tokens and shared components (SunupButton, SunupRaised, SunupStepper, Pip)
 :core:geo                      Country map file loader and the interactive map (geography games)
-:core:sync                     Supabase: accounts now, backup and friends later. The only module that knows Supabase; never on the ring path
+:core:sync                     Supabase: accounts and backup now, friends later. The only module that knows Supabase; never on the ring path
 :feature:account:presentation  The optional Sunup account: email-code sign-in, profile, You, privacy, delete account
 :feature:alarms:presentation   Home (the Alarm tab: streak, next alarm, deck progress, week), the alarm list and the editor
 :feature:decks:domain          Card forms: what each game's form holds, checking it, turning it into a card

@@ -25,15 +25,19 @@ Each file in `supabase/migrations/` is run once, in order, oldest first:
 2. Paste the whole file.
 3. Click **Run**. It should say "Success. No rows returned".
 
-A file is meant to run once. Running it a second time fails with "relation ... already exists" and changes nothing.
+A file is meant to run once. Running it a second time fails with "relation ... already exists" and changes nothing. If the app later answers that a table can't be found, run `notify pgrst, 'reload schema';` once.
 
 | File | What it creates |
 |---|---|
 | `20261122000001_profiles.sql` | `profiles` (name, @username, avatar colour, privacy choices), its privacy rules, and the "is this username free?" check |
+| `20261122000002_backup.sql` | The backup: `decks`, `notes` (cards), `review_states` (card progress), `review_log` (answers), `wake_sessions` (mornings), `alarms`, `app_settings`. Each is a twin of the phone's table, per person, with the same privacy rules |
+| `20261123000001_backup_remove_deleted.sql` | A deleted card's progress goes with it, and removes the decks, cards and alarms an earlier backup kept marked as deleted |
 
 After running it, **Table Editor** shows `profiles` and does not mark it "Unrestricted", and **Authentication → Policies** lists four policies for it.
 
 A quick check in the SQL Editor: `select public.username_available('some.name');` answers `true` while nobody has that username.
+
+After the backup file, **Table Editor** shows seven more tables, none marked "Unrestricted". They fill up by themselves once someone is signed in on a phone: open the app, then look at `decks` or `alarms`. The Table Editor shows everyone's rows (you are the project's owner); the app only ever sees the signed-in person's.
 
 ## 3. Sign-in by email
 
