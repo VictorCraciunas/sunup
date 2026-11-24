@@ -142,6 +142,8 @@ fun AlarmTestBench(
             .padding(SunupTheme.spacing.lg),
         verticalArrangement = Arrangement.spacedBy(SunupTheme.spacing.md),
     ) {
+        PipPlayground()
+
         Text("ALARM TEST BENCH", style = SunupTheme.typography.label, color = SunupTheme.colors.inkMuted)
 
         // Permissions

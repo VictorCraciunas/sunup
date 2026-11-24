@@ -19,6 +19,8 @@ All Kotlin lives under the package `dev.victorc.sunup`, so `core/domain/.../lear
 | `feature/` | Features, each split into `domain` / `presentation` (and `data` when needed) |
 | `iosApp/` | Xcode project (built on the Mac) |
 | `tools/geo/` | Python script that builds the country map file |
+| `design/rive/pip/` | The new Pip in Rive (scene and data RML, README): the source of the animated Pip's shapes and timelines. Preview with `rive design/rive/pip` |
+| `tools/pip/` | Python scripts that build the animated Pip's `PipClips.kt` and `PipOutlines.kt` from the Rive file |
 | `build-logic/` | Gradle convention plugins |
 | `gradle/libs.versions.toml` | Every dependency version |
 | `settings.gradle.kts` | The list of modules |
@@ -222,7 +224,13 @@ Nothing on the ring path may touch the network or the database. Alarms and the r
 | `components/SunupTimeSheet.kt` | `SunupTimeSheet`: the `SunupSheet` with an hour wheel and a minute wheel that opens when the time is tapped (mockup G1). Used by the alarm editor and onboarding |
 | `components/SunupRaised.kt` | Any surface with the mockups' darker edge underneath (cards, chips, segments, the + button); tappable ones sink when pressed |
 | `motion/SunupMotion.kt` | `reduceMotion()` (Android "Remove animations" / iOS "Reduce Motion", platform code in `androidMain` / `iosMain`), `Modifier.riseIn(index)` (slide up and fade in, staggered), `Modifier.wobbleWhenOn(on)` (squash and stretch when picked), `Modifier.bob()` (Pip floating), `Modifier.popIn(index)` (pop in from small, staggered) |
-| `components/Pip.kt` | Pip the sun, with moods |
+| `components/Pip.kt` | Pip the sun, with moods (today's drawing, used by every screen) |
+| `components/pip/AnimatedPip.kt` | The new Pip, animated: `AnimatedPip(mood)`, `rememberPipState()` and `PipState.react(PipReaction)`; draws him as the Rive file stacks him; tapping him is a poke; holds still with reduced motion |
+| `components/pip/PipMachine.kt` | `PipReaction`, and Pip's state machine as in the Rive file: a mood layer (sleepy, wake-up, awake, happy, with blends), a reaction layer that blends back out, the turning rays. Plain Kotlin, tested |
+| `components/pip/PipTimeline.kt` | Keys, eases (hold, linear, cubic, Rive's elastic) and timelines (`PipClip`) |
+| `components/pip/PipProp.kt` | Everything about Pip that moves, its value as drawn and its value with reduced motion |
+| `components/pip/PipOutline.kt` | Rive points paths (sharp, rounded and smooth vertices) built into Compose paths |
+| `components/pip/PipClips.kt`, `components/pip/PipOutlines.kt` | Pip's timelines and outlines from the Rive file. Built by `tools/pip/`; don't edit by hand |
 | `components/SunupAvatar.kt` | `SunupAvatar`: a person's coloured circle with their first letter, or a person outline before there's an account |
 
 ## `core:sync`: Supabase (accounts, backup, friends)
@@ -373,7 +381,8 @@ Saving goes through `AlarmService` in `core:alarm`.
 | `androidApp/.../SunupApplication.kt` | Starts Koin with every module (also runs before first unlock) |
 | `androidApp/.../MainActivity.kt` | Shows `App()`; opens the ringing screen while an alarm rings, and for Home's preview; hands the sign-in email's link (`sunup://login`) to the account and a friend's invite (`sunup://invite/…`) to `PendingInvite` |
 | `androidApp/.../alarm/AlarmRingingActivity.kt` | Shows `WakeUpRoot` over the lock screen; also opens Preview all games and Home's preview of one alarm |
-| `androidApp/.../alarm/AlarmTestBench.kt` | Temporary debug panel: permissions, sample decks, modes, test alarms, ring log |
+| `androidApp/.../alarm/AlarmTestBench.kt` | Temporary debug panel: the Pip playground, permissions, sample decks, modes, test alarms, ring log |
+| `androidApp/.../alarm/PipPlayground.kt` | Temporary: the new animated Pip with buttons for each mood and reaction, to compare with the Rive preview |
 | `androidApp/src/main/AndroidManifest.xml` | Activities; `MainActivity` also opens for `sunup://login` (the sign-in link) and `sunup://invite` (a friend's invite); Android's own app backup off (`res/xml/data_extraction_rules.xml`) |
 | `shared/.../App.kt` | Root composable and navigation: onboarding on first run (otherwise Home), the Alarm (Home), Decks, Progress and Friends tabs with the bottom bar (the Friends tab's dot), an invite link opening the invite screen, every inner screen, the test bench. `from(entry)`: a screen that's no longer in front ignores taps (no double opens). `tabEnter` / `tabExit`: tab to tab is a 120 ms fade, not the page slide |
 | `shared/.../MainViewController.kt` | iOS entry into Compose: the app, with the morning flow on top when one is open (its own ViewModel store per morning) |
@@ -429,6 +438,7 @@ Saving goes through `AlarmService` in `core:alarm`.
 | A screen in the morning flow | `WakeUpScreen.kt` / `WakeUpCards.kt` (+ State and ViewModel for behaviour) |
 | Colors, text sizes, spacing | `core:design-system/theme/*` (feature code never uses raw hex or dp) |
 | The 3D look or an animation | `SunupRaised.kt`, `motion/SunupMotion.kt`; check `reduceMotion()` in anything that moves |
+| The animated Pip's look or motion | Change the Rive file in `design/rive/pip`, run the `tools/pip/` scripts; the state machine is `PipMachine.kt` |
 | The map's look or touch handling | `CountryMap.kt`, `MapProjection.kt` |
 | Map data (names, regions, neighbours) | `tools/geo/build_countries.py`, then rebuild `countries.json` |
 | Database tables | `Entities.kt`, `Daos.kt`, `Mappers.kt`, then a schema version and migration |
@@ -447,4 +457,4 @@ Saving goes through `AlarmService` in `core:alarm`.
 
 ## Tests
 
-Each module's tests sit in its `src/commonTest`: alarm scheduling and the store (`core:alarm`), mappers (`core:database`), spaced repetition, eligibility, card building, answer checking and streaks and progress (`core:domain`), the forecast reader (`core:data`), map parsing and projection (`core:geo`), the morning planner (`feature:wakeup:domain`), the alarm service (`core:alarm`), alarm list text (`feature:alarms:presentation`), invite links (`core:domain`), the friends rows and wake-up notes (`core:sync`), the Friends tab, Add a friend and invites (`feature:friends:presentation`). All run with `./gradlew testAndroidHostTest`.
+Each module's tests sit in its `src/commonTest`: alarm scheduling and the store (`core:alarm`), mappers (`core:database`), spaced repetition, eligibility, card building, answer checking and streaks and progress (`core:domain`), the forecast reader (`core:data`), map parsing and projection (`core:geo`), the morning planner (`feature:wakeup:domain`), the alarm service (`core:alarm`), alarm list text (`feature:alarms:presentation`), invite links (`core:domain`), the friends rows and wake-up notes (`core:sync`), the Friends tab, Add a friend and invites (`feature:friends:presentation`), the animated Pip's timelines and state machine (`core:design-system`). All run with `./gradlew testAndroidHostTest`.
