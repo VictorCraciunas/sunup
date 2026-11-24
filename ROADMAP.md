@@ -130,14 +130,17 @@ The alarm and the morning are never paywalled; upgrade prompts only in calm mome
 Needs M7's accounts. Build order from the PRD: sending cards first, to see if people want it.
 - [x] Friends part 1 (mockups 12, M5), built 2026-11-23 on `friends-list`, not tested yet: the fourth tab; add by username, invite code or invite link (`sunup://invite/SUN-…` until there's a domain); accept, decline, cancel; who woke up this morning (time and streak, the crown); remove and block; the tab's dot for a waiting request; wake-up notes sent after the morning ends (or when the app opens). Plan: `docs/superpowers/plans/2026-11-23-friends-1-friends-list.md`
 - [x] The Friends tab before there are friends: without an account, an example list and Make an account / Sign in (mockup M8); with an account but no friends yet, Share invite link and Find by username (mockup M9). Built with part 1, not tested yet
-- [ ] Cheer and Send a sun (mockup 12): skipped for now
-- [ ] Invite links on a real domain (they open the store when Sunup isn't installed), with the email sender
 - No live "online" status, on purpose: it needs a constant connection and adds nothing to an alarm app. Friends only see when someone woke up: one small note sent when a morning ends, with "Share my sunrises with friends" to turn it off (mockup M6)
-- [ ] Wake a friend up (mockup 17): Quiz them (cards to learn) and Surprise (one fun card)
-- [ ] Cards from a friend (mockup 18): accepted the night before (questions visible, answers hidden), "always accept from", silent decline, block and report on every card
-- [ ] Friend cards download the night before and play offline in the morning, like the rest
-- [ ] Push to friends' phones: FCM on Android, APNs on iOS, sent from an Edge Function
 - [x] Morning duel (mockups 17 duel only, 18, 19), built 2026-11-24 on `friends-duel`, not tested yet: challenge with 3 cards from a deck or map pack, accept / Not tomorrow / Always accept / Block / Report, the duel's cards stop both alarms the next morning, score and time, the result with the month's lead, Rematch, Send GG; a card on Home. Not built: Share. Plan: `docs/superpowers/plans/2026-11-24-friends-2-duel.md`
+
+#### Nice to have (decided 2026-11-24: not planned for now)
+- [ ] Wake a friend up (mockup 17): Quiz them (cards to learn) and Surprise (one fun card)
+- [ ] Cards from a friend (mockup 18): accepted the night before (questions visible, answers hidden), "always accept from", silent decline, block and report on every card. Most of this already exists for the duel
+- [ ] Friend cards download the night before and play offline in the morning, like the rest (done for the duel)
+- [ ] Push to friends' phones: FCM on Android, APNs on iOS, sent from an Edge Function. Until then a challenge or request is seen when the friend opens Sunup
+- [ ] Cheer and Send a sun (mockup 12)
+- [ ] Invite links on a real domain (they open the store when Sunup isn't installed), with the email sender
+- [ ] Share on the duel result (mockup 19)
 
 ### M10 · Squads (mockup 16, v1.4)
 - [ ] Study squads: a shared card pool with authors and upvotes, the same cards for everyone each morning on their own alarm time
