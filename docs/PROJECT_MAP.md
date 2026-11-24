@@ -27,16 +27,19 @@ All Kotlin lives under the package `dev.victorc.sunup`, so `core/domain/.../lear
 
 ```
 androidApp ──► shared, feature:account:presentation, feature:alarms:presentation, feature:decks:presentation,
-               feature:onboarding:presentation, feature:progress:presentation, feature:wakeup:presentation,
+               feature:friends:presentation, feature:onboarding:presentation, feature:progress:presentation,
+               feature:wakeup:presentation,
                core:alarm, core:data, core:database, core:design-system, core:geo, core:sync
 shared ──────► feature:account:presentation, feature:alarms:presentation, feature:decks:presentation,
-               feature:onboarding:presentation, feature:progress:presentation, core:domain, core:design-system
+               feature:friends:presentation, feature:onboarding:presentation, feature:progress:presentation,
+               core:domain, core:design-system
                (on iOS also core:alarm, core:data, core:database, core:sync, feature:wakeup:presentation: it starts Koin there)
 
 feature:account:presentation ────► core:domain, core:design-system
 feature:alarms:presentation ─────► core:alarm, core:design-system
 feature:decks:presentation ──────► feature:decks:domain, core:design-system, core:geo, core:data
 feature:decks:domain ────────────► core:domain
+feature:friends:presentation ────► core:domain, core:design-system
 feature:onboarding:presentation ─► core:alarm, core:design-system, core:geo, core:data
 feature:progress:presentation ───► core:domain, core:design-system
 feature:wakeup:presentation ─────► feature:wakeup:domain, core:alarm, core:design-system, core:geo
@@ -86,12 +89,13 @@ Most build errors here ("Unresolved reference", "Cannot access class … check y
 | `feature:alarms:presentation` | — | `core:alarm`, `core:design-system`, lifecycle, Koin (+ activity-compose on Android, for Home's permission prompts) |
 | `feature:decks:domain` | `core:domain` | coroutines, serialization (Import) |
 | `feature:decks:presentation` | — | `feature:decks:domain`, `core:design-system`, `core:geo`, `core:data`, lifecycle, Koin (+ activity-compose on Android, for the file picker) |
+| `feature:friends:presentation` | — | `core:domain`, `core:design-system`, coroutines, lifecycle, Koin |
 | `feature:progress:presentation` | — | `core:domain`, `core:design-system`, kotlinx-datetime, lifecycle, Koin |
 | `feature:onboarding:presentation` | — | `core:alarm`, `core:design-system`, `core:geo`, `core:data`, lifecycle, navigation, serialization, Koin (+ activity-compose on Android, for the permission prompts) |
 | `feature:wakeup:domain` | `core:domain` | coroutines |
 | `feature:wakeup:presentation` | — | `feature:wakeup:domain`, `core:alarm`, `core:design-system`, `core:geo`, lifecycle, Koin |
-| `shared` | — | `core:domain`, `core:design-system`, `feature:account:presentation`, `feature:alarms:presentation`, `feature:decks:presentation`, `feature:onboarding:presentation`, `feature:progress:presentation`, lifecycle, navigation, serialization |
-| `androidApp` | — | `shared`, `core:alarm`, `core:data`, `core:database`, `core:design-system`, `core:geo`, `core:sync`, `feature:account:presentation`, `feature:alarms:presentation`, `feature:decks:presentation`, `feature:onboarding:presentation`, `feature:progress:presentation`, `feature:wakeup:presentation`, activity, Compose, Koin |
+| `shared` | — | `core:domain`, `core:design-system`, `feature:account:presentation`, `feature:alarms:presentation`, `feature:decks:presentation`, `feature:friends:presentation`, `feature:onboarding:presentation`, `feature:progress:presentation`, lifecycle, navigation, serialization |
+| `androidApp` | — | `shared`, `core:alarm`, `core:data`, `core:database`, `core:design-system`, `core:geo`, `core:sync`, `feature:account:presentation`, `feature:alarms:presentation`, `feature:decks:presentation`, `feature:friends:presentation`, `feature:onboarding:presentation`, `feature:progress:presentation`, `feature:wakeup:presentation`, activity, Compose, Koin |
 
 **Checklist: adding a module**
 1. `include(":…")` in `settings.gradle.kts`.
@@ -126,6 +130,9 @@ Most build errors here ("Unresolved reference", "Cannot access class … check y
 | `backup/Backup.kt` | `BackupState` (Off, On, Running, Waiting), `BackupError`, `backupWindow` (which rows the next run sends) |
 | `backup/Restore.kt` | `RestoreRepository` (find, restore, forget) and `BackupSummary`, for restore on a new phone |
 | `backup/BackupRepository.kt` | The backup interface the screens use (implemented in `core:sync`); `BackupMarks` (where each person's last backup is remembered), `BackupPause` (an alarm is ringing) |
+| `friends/Friends.kt` | `Person` (name, username, avatar colour: all Sunup shows of someone), `FriendMorning` (a friend and today's note), `FriendRequest`, `Relation` (NONE, REQUESTED, INCOMING, FRIEND), `FoundPerson`, `FriendsOverview`, `FriendsError` |
+| `friends/FriendsRepository.kt` | The friends interface the screens use (implemented in `core:sync`); `SunriseSharing` (sends the morning's wake-up note); `DeviceUnlocked` (Android: unlocked since it started) |
+| `friends/InviteLink.kt` | Invite codes and links: `linkFor`, `codeIn` (a `sunup://invite/…` link), `cleanCode`, `typedCode` (a code typed in the search, with its dash), `shareText`; `PendingInvite` (a link that opened the app, for `App.kt`) |
 | `account/SignInLink.kt` | `sunup://login`, the address the sign-in email's link opens (also in Android's manifest, iOS's Info.plist and Supabase's Redirect URLs) |
 | `wakeup/WakeAlarm.kt` | An alarm as the user sets it up (deck, `WakeMode`, label); `TEST_ALARM_ID` (onboarding's test ring) |
 | `settings/AppSettingsRepository.kt` | Small app settings: whether onboarding is done, the "You're up!" weather and calendar switches |
@@ -202,7 +209,7 @@ Nothing on the ring path may touch the network or the database. Alarms and the r
 | `composeResources/font/nunito.ttf` | Nunito from Google Fonts: the variable file, every weight in one. Licence (SIL OFL 1.1) in `core/design-system/NUNITO_OFL.txt` |
 | `components/SunupButton.kt` | The chunky 3D button (Primary, Secondary, Danger for deleting) |
 | `components/SunupSheet.kt` | `SunupSheet`: Sunup's panel from the bottom (handle, title, content; `close { }` slides it away first), and `SunupTextButton` for Cancel / Keep it |
-| `components/SunupNavBar.kt` | The bottom bar (Alarm · Decks · Progress) with drawn icons |
+| `components/SunupNavBar.kt` | The bottom bar (Alarm · Decks · Progress · Friends) with drawn icons; `NavBarItem.dot` for something waiting (a friend request) |
 | `components/SunupFormParts.kt` | `SunupTopBar` (back + title), `SunupBackButton`, `SunupFieldLabel`, `SunupTextField` (labelled text box) |
 | `components/SunupTimeParts.kt` | `SunupStepper` (hours or minutes with arrows and ticking digits), `SunupDayChip`, `SunupIconButton`, `SunupChevron`. Used by the alarm editor and onboarding |
 | `components/SunupTimeSheet.kt` | `SunupTimeSheet`: the `SunupSheet` with an hour wheel and a minute wheel that opens when the time is tapped (mockup G1). Used by the alarm editor and onboarding |
@@ -211,7 +218,7 @@ Nothing on the ring path may touch the network or the database. Alarms and the r
 | `components/Pip.kt` | Pip the sun, with moods |
 | `components/SunupAvatar.kt` | `SunupAvatar`: a person's coloured circle with their first letter, or a person outline before there's an account |
 
-## `core:sync`: Supabase (accounts and backup; later friends)
+## `core:sync`: Supabase (accounts, backup, friends)
 
 The only module that knows Supabase. Never on the ring path: Koin creates it lazily, when the app's own screens ask for it (the app's root does, when it is first shown, for the backup), never from the alarm receivers, the alarm service or the ringing screen. Server side: `supabase/` and [SUPABASE.md](SUPABASE.md).
 
@@ -219,7 +226,7 @@ The only module that knows Supabase. Never on the ring path: Koin creates it laz
 |---|---|
 | `build.gradle.kts` | Writes `GeneratedSupabaseConfig` (URL, publishable key) from `local.properties` into the build folder |
 | `SupabaseSettings.kt` | `SupabaseSettings` (is this build configured?), `createSupabase`, `SupabaseHolder` |
-| `SyncModule.kt` | Koin `syncModule`: `AccountRepository` is the Supabase one, or `UnavailableAccountRepository` without keys |
+| `SyncModule.kt` | Koin `syncModule`: `AccountRepository`, backup, restore, `FriendsRepository` and `SunriseSharing` are the Supabase ones, or the Unavailable ones without keys |
 | `account/SupabaseAccountRepository.kt` | Email code sign-in, the profile row, username check, privacy, sign out, delete; keeps a copy of the profile with the session for offline starts |
 | `account/ProfileRow.kt` | The `profiles` row and its mapping to `Profile` |
 | `account/AccountErrors.kt` | `accountErrorFor` (Supabase's codes → `AccountError`), `linkError` (why a sign-in link didn't work), `accountState` |
@@ -231,8 +238,12 @@ The only module that knows Supabase. Never on the ring path: Koin creates it laz
 | `backup/SupabaseBackupRepository.kt` | The backup's rules: one run at a time, table by table, the mark moves only when everything arrived; follows sign-in and sign-out; stops for a ringing alarm (tested in `BackupRunTest`) |
 | `backup/BackupServer.kt` | `BackupServer` and its Supabase side: waits until requests can carry the sign-in (`ServerReady`), then upserts, or removes deleted decks, cards and alarms |
 | `backup/UnavailableBackupRepository.kt` | For builds without Supabase keys: no backup |
+| `friends/FriendRows.kt` | The rows the friends functions answer (`PersonRow`, `FriendMorningRow`, `RequestRow`) and `SunriseRow`, with their mapping (unknown colour → Sun, unknown relation → NONE) |
+| `friends/SupabaseFriendsRepository.kt` | Each call is one of the server's functions (`friends_this_morning`, `friend_requests_for_me`, `find_people`, `person_for_invite`, `send_friend_request`…), after the same "requests can carry the sign-in" wait as the backup |
+| `friends/UnavailableFriendsRepository.kt` | For builds without Supabase keys: every call answers "not signed in" |
+| `friends/SupabaseSunriseSharing.kt` | Sends the wake-up note (`sunrises`, one row per day): only once the phone was unlocked, signed in and sharing on; `catchUp` sends today's when the app opens. Never throws (tested in `SunriseSharingTest`) |
 | `androidMain/AndroidManifest.xml` | The `INTERNET` permission |
-| `supabase/migrations/*.sql` (repo root) | The database: `profiles` and `username_available`; the seven backup tables; Row Level Security on all of them; a removed card's progress goes with it |
+| `supabase/migrations/*.sql` (repo root) | The database: `profiles` and `username_available`; the seven backup tables; a removed card's progress goes with it; friends (invite codes, requests, friendships, blocks, wake-up notes, and the functions for everything about other people); Row Level Security on all of them |
 | `supabase/functions/delete-account/index.ts` (repo root) | The Edge Function behind "Delete my account" |
 
 ## `core:geo`: the country map
@@ -256,6 +267,18 @@ The only module that knows Supabase. Never on the ring path: Koin creates it laz
 | `presentation/BackupText.kt` | `backupUi`: the Backup card's texts for each state ("Last backup: 2 minutes ago") |
 | `presentation/BackupGate.kt` | `BackupWhenOpenedOrLeft`: asks for a backup when the app is opened and when it is left (placed in `App.kt`) |
 | `presentation/AccountModule.kt` | Koin `accountModule` |
+
+## `feature:friends`: the Friends tab
+
+| File | What's in it |
+|---|---|
+| `presentation/FriendsViewModel.kt` / `FriendsScreen.kt` | `FriendsRoot`: signed out (the example, M8), no profile, no friends yet (M9), the list (12): requests, this morning (order, lines, the crown), the friend's menu (Remove friend, Block) |
+| `presentation/AddFriendViewModel.kt` / `AddFriendScreen.kt` | `AddFriendRoot` (M5): your invite code and Share invite link, the username search (0.4 s pause, from 3 characters), Add / Requested / Friends; a typed code opens the invite |
+| `presentation/InviteViewModel.kt` / `InviteScreen.kt` | `InviteRoot`: whose code it is, Add / Not now; own code, unknown code, already friends, signed out |
+| `presentation/FriendsGate.kt` | `SunriseWhenOpened` (sends today's note when the app opens), `rememberFriendsDot` (the tab's dot) and `FriendRequestsSeen` (shared between the two view models) |
+| `presentation/FriendsText.kt` | Error texts, times ("06:41"), avatars with the up dot, the crown, cards, pill buttons, `FriendsMessage` |
+| `presentation/ShareText.kt` (+ `androidMain`, `iosMain`) | `rememberShareText`: the phone's share sheet |
+| `presentation/FriendsModule.kt` | Koin `friendsModule` |
 
 ## `feature:alarms`: Home, the alarm list and editor
 
@@ -331,13 +354,13 @@ Saving goes through `AlarmService` in `core:alarm`.
 | File | What's in it |
 |---|---|
 | `androidApp/.../SunupApplication.kt` | Starts Koin with every module (also runs before first unlock) |
-| `androidApp/.../MainActivity.kt` | Shows `App()`; opens the ringing screen while an alarm rings, and for Home's preview; hands the sign-in email's link (`sunup://login`) to the account |
+| `androidApp/.../MainActivity.kt` | Shows `App()`; opens the ringing screen while an alarm rings, and for Home's preview; hands the sign-in email's link (`sunup://login`) to the account and a friend's invite (`sunup://invite/…`) to `PendingInvite` |
 | `androidApp/.../alarm/AlarmRingingActivity.kt` | Shows `WakeUpRoot` over the lock screen; also opens Preview all games and Home's preview of one alarm |
 | `androidApp/.../alarm/AlarmTestBench.kt` | Temporary debug panel: permissions, sample decks, modes, test alarms, ring log |
-| `androidApp/src/main/AndroidManifest.xml` | Activities; `MainActivity` also opens for `sunup://login` (the sign-in link); Android's own app backup off (`res/xml/data_extraction_rules.xml`) |
-| `shared/.../App.kt` | Root composable and navigation: onboarding on first run (otherwise Home), the Alarm (Home), Decks and Progress tabs with the bottom bar, every inner screen, the test bench. `from(entry)`: a screen that's no longer in front ignores taps (no double opens). `tabEnter` / `tabExit`: tab to tab is a 120 ms fade, not the page slide |
+| `androidApp/src/main/AndroidManifest.xml` | Activities; `MainActivity` also opens for `sunup://login` (the sign-in link) and `sunup://invite` (a friend's invite); Android's own app backup off (`res/xml/data_extraction_rules.xml`) |
+| `shared/.../App.kt` | Root composable and navigation: onboarding on first run (otherwise Home), the Alarm (Home), Decks, Progress and Friends tabs with the bottom bar (the Friends tab's dot), an invite link opening the invite screen, every inner screen, the test bench. `from(entry)`: a screen that's no longer in front ignores taps (no double opens). `tabEnter` / `tabExit`: tab to tab is a 120 ms fade, not the page slide |
 | `shared/.../MainViewController.kt` | iOS entry into Compose: the app, with the morning flow on top when one is open (its own ViewModel store per morning) |
-| `shared/src/iosMain/.../ios/IosApp.kt` | `startSunup(alarmKit, sound)`: iOS Koin (engine, database, settings, the features), then registers every alarm with AlarmKit again; `openSignInLink` for the sign-in email's link |
+| `shared/src/iosMain/.../ios/IosApp.kt` | `startSunup(alarmKit, sound)`: iOS Koin (engine, database, settings, the features), then registers every alarm with AlarmKit again; `openLink` for the sign-in email's link and friends' invites |
 | `shared/src/iosMain/.../ios/AlarmKitBridge.kt` | The Swift-facing interface to AlarmKit (plain types) |
 | `shared/src/iosMain/.../ios/IosPlatformAlarmClock.kt` | The engine's `PlatformAlarmClock` on iOS: one-off and weekly alarms, and the "stop follow-ups": five set ahead, 3 minutes apart; set again from now on every dismissal (30 seconds apart after Stop, 3 minutes after "Wake up with Pip") |
 | `shared/src/iosMain/.../ios/IosMorning.kt` | Which morning is open (from "Wake up with Pip" or Home's preview); starts Sunup's own sound for a real alarm; once the card is answered, stops it and cancels the stop follow-ups; `stopped` and `wakingUp` set the follow-ups again when Apple's Stop or "Wake up with Pip" is used |
@@ -348,7 +371,7 @@ Saving goes through `AlarmService` in `core:alarm`.
 | `core:data/iosMain/MorningInfoModule.ios.kt` | iOS `morningInfoModule` (the two above) |
 | `feature:alarms:presentation/iosMain/MorningPermissions.ios.kt` | Apple's location and calendar prompts behind Home's "On You're up!" switches |
 | `core:alarm/iosMain/IosAlarmAuthorization.kt` | AlarmKit allowed? / ask: filled in at start-up, read by onboarding |
-| `iosApp/iosApp/iOSApp.swift` | `SunupStartup.run()` (calls `startSunup` once with the AlarmKit bridge and the sound player), then shows Compose; `onOpenURL` passes the sign-in link on (the `sunup` scheme is in `Info.plist`) |
+| `iosApp/iosApp/iOSApp.swift` | `SunupStartup.run()` (calls `startSunup` once with the AlarmKit bridge and the sound player), then shows Compose; `onOpenURL` passes `sunup://` links on (sign-in and invites; the `sunup` scheme is in `Info.plist`) |
 | `iosApp/iosApp/StopAlarmIntent.swift` | The App Intent behind Apple's Stop: tells Kotlin, which sets the alarm to come back 30 seconds from now |
 | `iosApp/iosApp/MorningSoundPlayer.swift` | Sunup's own alarm sound after "Wake up with Pip": a chime made in code, heard in silent mode, soft to loud, rings again when Sunup comes back on screen; keeps the phone's volume up while it rings (hidden `MPVolumeView` slider) and puts it back after |
 | `iosApp/iosApp/AlarmKitBridgeImpl.swift` | AlarmKit in Swift: authorization, fixed and weekly schedules, Apple's alarm screen with "Wake up with Pip", stable UUIDs from Sunup's ids |
@@ -371,6 +394,8 @@ Saving goes through `AlarmService` in `core:alarm`.
 
 **Morning flow**: `WakeUpViewModel` asks `WakeSessionPlanner.plan(alarm)` → cards built by `CardBuilder` (games chosen with `GameEligibility`) → shown as `CardUi` in `WakeUpScreen` / `WakeUpCards` → answers graded in the ViewModel → `SpacedRepetition.review` → saved through `ReviewRepository`. The last silencing card stops the alarm and starts the wake-up check (`AlarmScheduler.scheduleFollowUp`).
 
+**Friends**: Friends tab → `FriendsViewModel` → `FriendsRepository.overview(today)` → `SupabaseFriendsRepository` → the functions `friends_this_morning` and `friend_requests_for_me`. A wake-up note: `WakeUpViewModel.markUp` → `SunriseSharing.shareMorning` (lazy, after the alarm stopped) → `sunrises`; again on opening the app through `SunriseWhenOpened` → `catchUp`. An invite link: `MainActivity` / `IosApp.openLink` → `PendingInvite` → `App.kt` opens `InviteRoute`.
+
 **Geography data**: Natural Earth GeoJSON → `tools/geo/build_countries.py` → `countries.json` → `BundledGeoAtlasSource` → `GeoAtlas`. Decks: test bench → `GeoAtlas.countries(region)` → `GeoDeckSeeder` (one note per country, neighbours as wrong answers).
 
 ## Where to look for common changes
@@ -392,6 +417,7 @@ Saving goes through `AlarmService` in `core:alarm`.
 | The alarm list or editor | `feature:alarms` (saving and syncing: `core:alarm`'s `AlarmService.kt`) |
 | The first-run screens or the permission checklist | `feature:onboarding` (Android checks: `PhonePermissions.android.kt`, `AlarmPermissions.kt`) |
 | The deck screens or a card form | `feature:decks` (form rules: `CardDraft.kt`) |
+| Friends: who's found, requests, blocks, what friends see | `supabase/migrations/20261123000002_friends.sql` (the rules live in its functions), then `feature:friends` and `docs/HOW_IT_WORKS.md` |
 | Screens and navigation between them | `shared/.../App.kt` |
 | Test tools on the phone | `AlarmTestBench.kt` (opened from the alarm list) |
 | A version or library | `gradle/libs.versions.toml` |
@@ -402,4 +428,4 @@ Saving goes through `AlarmService` in `core:alarm`.
 
 ## Tests
 
-Each module's tests sit in its `src/commonTest`: alarm scheduling and the store (`core:alarm`), mappers (`core:database`), spaced repetition, eligibility, card building, answer checking and streaks and progress (`core:domain`), the forecast reader (`core:data`), map parsing and projection (`core:geo`), the morning planner (`feature:wakeup:domain`), the alarm service (`core:alarm`), alarm list text (`feature:alarms:presentation`). All run with `./gradlew testAndroidHostTest`.
+Each module's tests sit in its `src/commonTest`: alarm scheduling and the store (`core:alarm`), mappers (`core:database`), spaced repetition, eligibility, card building, answer checking and streaks and progress (`core:domain`), the forecast reader (`core:data`), map parsing and projection (`core:geo`), the morning planner (`feature:wakeup:domain`), the alarm service (`core:alarm`), alarm list text (`feature:alarms:presentation`), invite links (`core:domain`), the friends rows and wake-up notes (`core:sync`), the Friends tab, Add a friend and invites (`feature:friends:presentation`). All run with `./gradlew testAndroidHostTest`.

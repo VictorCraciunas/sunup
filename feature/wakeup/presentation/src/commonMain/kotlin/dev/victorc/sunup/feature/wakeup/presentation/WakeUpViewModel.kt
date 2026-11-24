@@ -28,6 +28,7 @@ import dev.victorc.sunup.core.domain.wakeup.WakeMode
 import dev.victorc.sunup.core.domain.wakeup.WakeOutcome
 import dev.victorc.sunup.core.domain.wakeup.WakeSession
 import dev.victorc.sunup.core.domain.wakeup.WakeSessionRepository
+import dev.victorc.sunup.core.domain.friends.SunriseSharing
 import dev.victorc.sunup.feature.wakeup.domain.MorningCard
 import dev.victorc.sunup.feature.wakeup.domain.WakePlan
 import dev.victorc.sunup.feature.wakeup.domain.WakeSessionPlanner
@@ -68,6 +69,11 @@ class WakeUpViewModel(
     private val scheduler: AlarmScheduler,
     private val atlasSource: GeoAtlasSource,
     private val clock: Clock,
+    /**
+     * Friends' "Up at 06:41" note. Lazy: nothing of the account is touched while the alarm rings,
+     * only once the morning ended with the person up.
+     */
+    private val sunrises: Lazy<SunriseSharing>,
     private val timeZone: () -> TimeZone = { TimeZone.currentSystemDefault() },
 ) : ViewModel() {
 
@@ -442,6 +448,9 @@ class WakeUpViewModel(
             val local = now.toLocalDateTime(timeZone())
             val streak = Streaks.current(saved.filter { it.id != mine.id } + mine, local.date)
             _state.update { it.copy(streakDays = streak.coerceAtLeast(1)) }
+            // The alarm is off: tell friends (best effort; never throws, never waits). Guarded
+            // anyway, so a wiring mistake can't crash the morning screen during the wake-up check.
+            runCatching { sunrises.value.shareMorning(mine.date, now, streak.coerceAtLeast(1)) }
         }
     }
 

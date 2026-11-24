@@ -22,6 +22,7 @@ kotlin {
             implementation(projects.feature.account.presentation)
             implementation(projects.feature.alarms.presentation)
             implementation(projects.feature.decks.presentation)
+            implementation(projects.feature.friends.presentation)
             implementation(projects.feature.onboarding.presentation)
             implementation(projects.feature.progress.presentation)
 

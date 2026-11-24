@@ -4,6 +4,9 @@ import dev.victorc.sunup.core.domain.account.AccountRepository
 import dev.victorc.sunup.core.domain.backup.BackupPause
 import dev.victorc.sunup.core.domain.backup.BackupRepository
 import dev.victorc.sunup.core.domain.backup.RestoreRepository
+import dev.victorc.sunup.core.domain.friends.DeviceUnlocked
+import dev.victorc.sunup.core.domain.friends.FriendsRepository
+import dev.victorc.sunup.core.domain.friends.SunriseSharing
 import dev.victorc.sunup.core.sync.account.SupabaseAccountRepository
 import dev.victorc.sunup.core.sync.account.UnavailableAccountRepository
 import dev.victorc.sunup.core.sync.backup.BackupTables
@@ -13,6 +16,10 @@ import dev.victorc.sunup.core.sync.backup.SupabaseBackupServer
 import dev.victorc.sunup.core.sync.backup.SupabaseRestoreRepository
 import dev.victorc.sunup.core.sync.backup.UnavailableBackupRepository
 import dev.victorc.sunup.core.sync.backup.UnavailableRestoreRepository
+import dev.victorc.sunup.core.sync.friends.SupabaseFriendsRepository
+import dev.victorc.sunup.core.sync.friends.SupabaseSunriseServer
+import dev.victorc.sunup.core.sync.friends.SupabaseSunriseSharing
+import dev.victorc.sunup.core.sync.friends.UnavailableFriendsRepository
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -52,6 +59,24 @@ val syncModule = module {
                 settings = get(),
             )
         }
+    }
+    single<FriendsRepository> {
+        val client = get<SupabaseHolder>().client
+        if (client == null) UnavailableFriendsRepository() else SupabaseFriendsRepository(client)
+    }
+    // The morning's wake-up note. Built cheaply: nothing (not even the client) is resolved until
+    // a note goes out, and that only after the phone was unlocked. The DeviceUnlocked check is
+    // bound per platform.
+    single<SunriseSharing> {
+        val unlocked = getOrNull<DeviceUnlocked>() ?: DeviceUnlocked { true }
+        SupabaseSunriseSharing(
+            server = lazy { get<SupabaseHolder>().client?.let { SupabaseSunriseServer(it) } },
+            account = lazy { get() },
+            sessions = lazy { get() },
+            unlocked = unlocked,
+            scope = onlineScope(),
+            clock = get(),
+        )
     }
     // Restore: the first run on a new phone. Needs RestoreWriter (the database module).
     single<RestoreRepository> {

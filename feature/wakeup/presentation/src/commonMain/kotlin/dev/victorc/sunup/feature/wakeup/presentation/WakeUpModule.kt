@@ -26,6 +26,8 @@ val wakeUpModule = module {
             scheduler = get(),
             atlasSource = get(),
             clock = get(),
+            // Resolved only once the morning ended with the person up (syncModule).
+            sunrises = lazy { get() },
         )
     }
 }

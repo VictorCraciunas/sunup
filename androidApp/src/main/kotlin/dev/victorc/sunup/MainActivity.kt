@@ -20,6 +20,8 @@ import dev.victorc.sunup.core.data.GeoDeckSeeder
 import dev.victorc.sunup.core.data.SampleDeckSeeder
 import dev.victorc.sunup.core.domain.account.AccountRepository
 import dev.victorc.sunup.core.domain.account.SignInLink
+import dev.victorc.sunup.core.domain.friends.InviteLink
+import dev.victorc.sunup.core.domain.friends.PendingInvite
 import dev.victorc.sunup.core.domain.learning.DeckRepository
 import dev.victorc.sunup.core.geo.GeoAtlasSource
 import dev.victorc.sunup.core.domain.wakeup.WakeAlarmRepository
@@ -39,23 +41,30 @@ class MainActivity : ComponentActivity() {
     // Looked up only when a sign-in link arrives (lazy).
     private val account: AccountRepository by inject()
 
-    /** Opened by the sign-in link while the app was already open. */
+    /** Opened by a link (sign-in or invite) while the app was already open. */
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        openSignInLink(intent)
+        openLink(intent)
     }
 
-    /** The link in the sign-in email ("sunup://login#…") signs the account in. */
-    private fun openSignInLink(intent: Intent?) {
+    /**
+     * The link in the sign-in email ("sunup://login#…") signs the account in; a friend's invite
+     * ("sunup://invite/SUN-…") opens the invite screen (App.kt watches PendingInvite).
+     */
+    private fun openLink(intent: Intent?) {
         val link = intent?.dataString ?: return
-        if (SignInLink.matches(link)) account.openSignInLink(link)
+        val invite = InviteLink.codeIn(link)
+        when {
+            invite != null -> PendingInvite.open(invite)
+            SignInLink.matches(link) -> account.openSignInLink(link)
+        }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
-        // Opened by the sign-in link while the app was closed. Not again when Android rebuilds the screen.
-        if (savedInstanceState == null) openSignInLink(intent)
+        // Opened by a link while the app was closed. Not again when Android rebuilds the screen.
+        if (savedInstanceState == null) openLink(intent)
 
         setContent {
             // Whenever the app is open while an alarm rings, show the ringing screen. This is also the

@@ -48,6 +48,8 @@ include(":feature:alarms:presentation")
 include(":feature:decks:domain")
 include(":feature:decks:presentation")
 
+include(":feature:friends:presentation")
+
 include(":feature:onboarding:presentation")
 
 include(":feature:progress:presentation")

@@ -24,7 +24,7 @@ struct iOSApp: App {
             ContentView()
                 // The link in the sign-in email ("sunup://login#…") opens the app, signed in.
                 .onOpenURL { url in
-                    IosAppKt.openSignInLink(link: url.absoluteString)
+                    IosAppKt.openLink(link: url.absoluteString)
                 }
         }
     }

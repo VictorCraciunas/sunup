@@ -18,11 +18,15 @@ import dev.victorc.sunup.core.database.iosDatabaseBuilder
 import dev.victorc.sunup.core.domain.account.AccountRepository
 import dev.victorc.sunup.core.domain.account.SignInLink
 import dev.victorc.sunup.core.domain.backup.BackupPause
+import dev.victorc.sunup.core.domain.friends.DeviceUnlocked
+import dev.victorc.sunup.core.domain.friends.InviteLink
+import dev.victorc.sunup.core.domain.friends.PendingInvite
 import dev.victorc.sunup.core.sync.syncModule
 import dev.victorc.sunup.feature.account.presentation.accountModule
 import dev.victorc.sunup.feature.alarms.presentation.alarmsModule
 import dev.victorc.sunup.feature.decks.presentation.decksModule
 import dev.victorc.sunup.feature.onboarding.presentation.onboardingModule
+import dev.victorc.sunup.feature.friends.presentation.friendsModule
 import dev.victorc.sunup.feature.progress.presentation.progressModule
 import dev.victorc.sunup.feature.wakeup.presentation.wakeUpModule
 import kotlinx.coroutines.CoroutineScope
@@ -35,7 +39,7 @@ import org.koin.dsl.module
 
 private var started = false
 
-/** Set by [startSunup]; lets [openSignInLink] reach the account. */
+/** Set by [startSunup]; lets [openLink] reach the account. */
 private var sunupKoin: Koin? = null
 
 /**
@@ -63,6 +67,7 @@ fun startSunup(alarmKit: AlarmKitBridge, sound: MorningSoundBridge) {
             accountModule,
             alarmsModule,
             decksModule,
+            friendsModule,
             onboardingModule,
             progressModule,
             wakeUpModule,
@@ -80,10 +85,15 @@ fun startSunup(alarmKit: AlarmKitBridge, sound: MorningSoundBridge) {
 }
 
 /**
- * Called by `iOSApp.swift` when the phone opens Sunup from the link in the sign-in email
- * ("sunup://login#…"; the scheme is in Info.plist). Any other link is ignored.
+ * Called by `iOSApp.swift` when the phone opens Sunup from a "sunup://" link (the scheme is in
+ * Info.plist): the sign-in email's ("sunup://login#…") signs in; an invite ("sunup://invite/SUN-…")
+ * opens the invite screen. Any other link is ignored.
  */
-fun openSignInLink(link: String) {
+fun openLink(link: String) {
+    InviteLink.codeIn(link)?.let { code ->
+        PendingInvite.open(code)
+        return
+    }
     if (!SignInLink.matches(link)) return
     sunupKoin?.get<AccountRepository>()?.openSignInLink(link)
 }
@@ -111,6 +121,8 @@ private val iosDatabaseModule = module {
 /** No backup starts while the morning is on screen. */
 private val iosBackupPauseModule = module {
     single<BackupPause> { BackupPause { IosMorning.open.value != null } }
+    // An iPhone app only runs after the phone was unlocked once.
+    single<DeviceUnlocked> { DeviceUnlocked { true } }
 }
 
 /** Android's settingsStoreModule: the small settings file, in Documents. */

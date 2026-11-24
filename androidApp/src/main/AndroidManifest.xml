@@ -35,6 +35,19 @@
                     android:host="login"
                     android:scheme="sunup" />
             </intent-filter>
+
+            <!-- A friend's invite link, "sunup://invite/SUN-…" (InviteLink in :core:domain): opens
+                 the invite screen. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+
+                <data
+                    android:host="invite"
+                    android:scheme="sunup" />
+            </intent-filter>
         </activity>
 
         <!-- Shown by the ringing alarm's full-screen notification, over the lock screen,

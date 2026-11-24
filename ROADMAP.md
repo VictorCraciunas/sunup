@@ -128,8 +128,10 @@ The alarm and the morning are never paywalled; upgrade prompts only in calm mome
 
 ### M9 · Friends and 1v1 (mockups 12, 17, 18, 19, v1.3)
 Needs M7's accounts. Build order from the PRD: sending cards first, to see if people want it.
-- [ ] Friends (mockup 12): add by invite link or code, accept or decline, who woke up this morning, Cheer and Send a sun
-- [ ] The Friends tab before there are friends: without an account, an example list and Make an account / Sign in (mockup M8); with an account but no friends yet, Share invite link and Find by username (mockup M9)
+- [x] Friends part 1 (mockups 12, M5), built 2026-11-23 on `friends-list`, not tested yet: the fourth tab; add by username, invite code or invite link (`sunup://invite/SUN-…` until there's a domain); accept, decline, cancel; who woke up this morning (time and streak, the crown); remove and block; the tab's dot for a waiting request; wake-up notes sent after the morning ends (or when the app opens). Plan: `docs/superpowers/plans/2026-11-23-friends-1-friends-list.md`
+- [x] The Friends tab before there are friends: without an account, an example list and Make an account / Sign in (mockup M8); with an account but no friends yet, Share invite link and Find by username (mockup M9). Built with part 1, not tested yet
+- [ ] Cheer and Send a sun (mockup 12): skipped for now
+- [ ] Invite links on a real domain (they open the store when Sunup isn't installed), with the email sender
 - No live "online" status, on purpose: it needs a constant connection and adds nothing to an alarm app. Friends only see when someone woke up: one small note sent when a morning ends, with "Share my sunrises with friends" to turn it off (mockup M6)
 - [ ] Wake a friend up (mockup 17): Quiz them (cards to learn) and Surprise (one fun card)
 - [ ] Cards from a friend (mockup 18): accepted the night before (questions visible, answers hidden), "always accept from", silent decline, block and report on every card

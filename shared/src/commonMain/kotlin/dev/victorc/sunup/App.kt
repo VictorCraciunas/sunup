@@ -21,6 +21,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
@@ -37,6 +39,7 @@ import dev.victorc.sunup.core.designsystem.components.NavIcon
 import dev.victorc.sunup.core.designsystem.components.SunupNavBar
 import dev.victorc.sunup.core.designsystem.theme.SunupTheme
 import dev.victorc.sunup.core.domain.account.AccountState
+import dev.victorc.sunup.core.domain.friends.PendingInvite
 import dev.victorc.sunup.core.domain.learning.Game
 import dev.victorc.sunup.feature.account.presentation.BackupWhenOpenedOrLeft
 import dev.victorc.sunup.feature.account.presentation.PrivacyRoot
@@ -52,6 +55,11 @@ import dev.victorc.sunup.feature.decks.presentation.DeckListRoot
 import dev.victorc.sunup.feature.decks.presentation.GamePickerScreen
 import dev.victorc.sunup.feature.decks.presentation.ImportRoot
 import dev.victorc.sunup.feature.decks.presentation.NewDeckRoot
+import dev.victorc.sunup.feature.friends.presentation.AddFriendRoot
+import dev.victorc.sunup.feature.friends.presentation.FriendsRoot
+import dev.victorc.sunup.feature.friends.presentation.InviteRoot
+import dev.victorc.sunup.feature.friends.presentation.SunriseWhenOpened
+import dev.victorc.sunup.feature.friends.presentation.rememberFriendsDot
 import dev.victorc.sunup.feature.onboarding.presentation.OnboardingRoute
 import dev.victorc.sunup.feature.onboarding.presentation.RestoreRoute
 import dev.victorc.sunup.feature.onboarding.presentation.continueOnboarding
@@ -72,6 +80,9 @@ private data object DeckListRoute
 
 @Serializable
 private data object ProgressRoute
+
+@Serializable
+private data object FriendsRoute
 
 // Inner screens
 
@@ -118,9 +129,16 @@ private data object YouRoute
 @Serializable
 private data object PrivacyRoute
 
+@Serializable
+private data object AddFriendRoute
+
+/** A friend's invite: from a link that opened the app, or a code typed in Add a friend. */
+@Serializable
+private data class InviteRoute(val code: String)
+
 /**
- * Root of the app: onboarding the first time, then the Alarm tab (Home) and the Decks tab,
- * their inner screens, and (Android debug) the test bench.
+ * Root of the app: onboarding the first time, then the four tabs (Alarm, Decks, Progress,
+ * Friends), their inner screens, and (Android debug) the test bench.
  *
  * @param testBench the debug test bench; when set, the alarm list links to it.
  * @param onPreviewMorning plays an alarm's morning as practice (Android: the ringing screen); null hides Home's preview button
@@ -148,14 +166,27 @@ fun App(
 private fun SunupRoot(start: Any, testBench: (@Composable () -> Unit)?, onPreviewMorning: ((String) -> Unit)?) {
     // Signed in: what changed is sent to the account when the app is opened and when it is left.
     BackupWhenOpenedOrLeft()
+    // This morning's wake-up note, if it didn't go out when the morning ended.
+    SunriseWhenOpened()
+    val friendsDot = rememberFriendsDot()
 
     val navController = rememberNavController()
+
+    // An invite link opened the app: show that invite over whatever is open.
+    val invite by PendingInvite.code.collectAsState()
+    LaunchedEffect(invite) {
+        val code = invite ?: return@LaunchedEffect
+        PendingInvite.handled()
+        navController.navigate(InviteRoute(code)) { launchSingleTop = true }
+    }
+
     val entry by navController.currentBackStackEntryAsState()
     val destination = entry?.destination
     val onHome = destination?.hasRoute<HomeRoute>() == true
     val onDecks = destination?.hasRoute<DeckListRoute>() == true
     val onProgress = destination?.hasRoute<ProgressRoute>() == true
-    val showBar = onHome || onDecks || onProgress
+    val onFriends = destination?.hasRoute<FriendsRoute>() == true
+    val showBar = onHome || onDecks || onProgress || onFriends
 
     Column(Modifier.fillMaxSize().background(SunupTheme.colors.background)) {
         Box(
@@ -172,6 +203,13 @@ private fun SunupRoot(start: Any, testBench: (@Composable () -> Unit)?, onPrevie
                     NavBarItem("Alarm", NavIcon.ALARM, selected = onHome, onClick = { navController.switchTab(HomeRoute) }),
                     NavBarItem("Decks", NavIcon.DECKS, selected = onDecks, onClick = { navController.switchTab(DeckListRoute) }),
                     NavBarItem("Progress", NavIcon.PROGRESS, selected = onProgress, onClick = { navController.switchTab(ProgressRoute) }),
+                    NavBarItem(
+                        "Friends",
+                        NavIcon.FRIENDS,
+                        selected = onFriends,
+                        onClick = { navController.switchTab(FriendsRoute) },
+                        dot = friendsDot,
+                    ),
                 ),
             )
         }
@@ -225,28 +263,19 @@ private fun SunupNavHost(
                 onOpenDeck = { id -> navController.from(entry) { navigate(DeckRoute(id)) } },
                 onOpenDecks = { navController.switchTab(DeckListRoute) },
                 onPreview = onPreviewMorning,
-                onOpenAccount = { account ->
-                    navController.from(entry) {
-                        when (account) {
-                            is AccountState.SignedIn -> navigate(YouRoute)
-                            // Signed in, but the profile was never finished.
-                            is AccountState.NeedsProfile -> navigate(ProfileSetupRoute)
-                            AccountState.SignedOut -> navigate(AccountRoute)
-                            AccountState.Unavailable -> Unit
-                        }
-                    }
-                },
+                onOpenAccount = { account -> navController.from(entry) { openAccount(account) } },
             )
         }
 
         composable<AccountRoute> { entry ->
             SignInRoot(
-                // Signed in: this screen is replaced, so Back from the next one goes Home.
+                // Signed in: this screen is replaced, so Back from the next one goes Home. Opened
+                // from an invite: back to the invite, which then shows the person.
                 onDone = { needsProfile ->
                     navController.from(entry) {
                         if (needsProfile) {
                             navigate(ProfileSetupRoute) { popUpTo<AccountRoute> { inclusive = true } }
-                        } else {
+                        } else if (!popBackStack<InviteRoute>(inclusive = false)) {
                             navigate(YouRoute) { popUpTo<AccountRoute> { inclusive = true } }
                         }
                     }
@@ -261,7 +290,7 @@ private fun SunupNavHost(
                     navController.from(entry) {
                         if (wasEdit) {
                             popBackStack()
-                        } else {
+                        } else if (!popBackStack<InviteRoute>(inclusive = false)) {
                             navigate(YouRoute) { popUpTo<ProfileSetupRoute> { inclusive = true } }
                         }
                     }
@@ -298,6 +327,32 @@ private fun SunupNavHost(
             popExitTransition = tabExit,
         ) {
             ProgressRoot()
+        }
+
+        composable<FriendsRoute>(
+            enterTransition = tabEnter,
+            exitTransition = tabExit,
+            popEnterTransition = tabEnter,
+            popExitTransition = tabExit,
+        ) { entry ->
+            FriendsRoot(
+                onAddFriend = { navController.from(entry) { navigate(AddFriendRoute) } },
+                onOpenAccount = { account -> navController.from(entry) { openAccount(account) } },
+            )
+        }
+        composable<AddFriendRoute> { entry ->
+            AddFriendRoot(
+                onOpenInvite = { code -> navController.from(entry) { navigate(InviteRoute(code)) } },
+                onBack = { navController.from(entry) { popBackStack() } },
+            )
+        }
+        composable<InviteRoute> { entry ->
+            val route = entry.toRoute<InviteRoute>()
+            InviteRoot(
+                code = route.code,
+                onClose = { navController.from(entry) { popBackStack() } },
+                onOpenAccount = { account -> navController.from(entry) { openAccount(account) } },
+            )
         }
 
         composable<DeckListRoute>(
@@ -382,7 +437,21 @@ private inline fun NavHostController.from(entry: NavBackStackEntry, action: NavH
  * Home is always the bottom of the stack (the graph's start can be onboarding).
  */
 private fun NavBackStackEntry.isTab(): Boolean =
-    destination.hasRoute<HomeRoute>() || destination.hasRoute<DeckListRoute>() || destination.hasRoute<ProgressRoute>()
+    destination.hasRoute<HomeRoute>() ||
+        destination.hasRoute<DeckListRoute>() ||
+        destination.hasRoute<ProgressRoute>() ||
+        destination.hasRoute<FriendsRoute>()
+
+/** The account screens, from wherever the account is offered (Home's avatar, Friends, an invite). */
+private fun NavHostController.openAccount(account: AccountState) {
+    when (account) {
+        is AccountState.SignedIn -> navigate(YouRoute)
+        // Signed in, but the profile was never finished.
+        is AccountState.NeedsProfile -> navigate(ProfileSetupRoute)
+        AccountState.SignedOut -> navigate(AccountRoute)
+        AccountState.Unavailable -> Unit
+    }
+}
 
 /**
  * Tab to tab is a quick fade, like a tab bar. Without this, iOS slides the new tab in like a
