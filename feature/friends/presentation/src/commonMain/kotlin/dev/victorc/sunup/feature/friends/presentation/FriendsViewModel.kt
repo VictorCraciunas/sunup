@@ -6,6 +6,10 @@ import dev.victorc.sunup.core.domain.EmptyResult
 import dev.victorc.sunup.core.domain.Result
 import dev.victorc.sunup.core.domain.account.AccountRepository
 import dev.victorc.sunup.core.domain.account.AccountState
+import dev.victorc.sunup.core.domain.duel.Duel
+import dev.victorc.sunup.core.domain.duel.DuelRepository
+import dev.victorc.sunup.core.domain.duel.DuelStatus
+import dev.victorc.sunup.core.domain.duel.LocalDuelRepository
 import dev.victorc.sunup.core.domain.friends.FriendMorning
 import dev.victorc.sunup.core.domain.friends.FriendRequest
 import dev.victorc.sunup.core.domain.friends.FriendsError
@@ -27,7 +31,10 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.datetime.DatePeriod
+import kotlinx.datetime.LocalDate
 import kotlinx.datetime.TimeZone
+import kotlinx.datetime.minus
 import kotlinx.datetime.toLocalDateTime
 
 /**
@@ -43,6 +50,15 @@ data class FriendRowUi(val person: Person, val line: String, val crown: Boolean,
 /** [text]: "Mia (@mia.k) wants to be friends", or "Waiting for Jonas" for one you sent. */
 data class RequestUi(val person: Person, val incoming: Boolean, val text: String)
 
+/** A challenge to answer: "Andrei challenges you tomorrow · 3 cards · Spanish". */
+data class ChallengeUi(val duelId: String, val text: String)
+
+/** Your next duel: "Waiting for Andrei · tomorrow" (yours, cancellable) or "Duel with Andrei tomorrow · Spanish". */
+data class UpcomingDuelUi(val duelId: String, val text: String, val canCancel: Boolean)
+
+/** The most recent duel played: "vs Andrei". */
+data class LastDuelUi(val duelId: String, val text: String)
+
 data class FriendsState(
     val view: FriendsView = FriendsView.LOADING,
     val friends: List<FriendRowUi> = emptyList(),
@@ -50,9 +66,14 @@ data class FriendsState(
     val loading: Boolean = false,
     val busy: Boolean = false,
     val message: String? = null,
-    /** The friend whose menu is open (Remove friend, Block). */
+    /** The friend whose menu is open (Challenge, Remove friend, Block). */
     val menuFor: Person? = null,
     val confirmingBlock: Boolean = false,
+    val challenges: List<ChallengeUi> = emptyList(),
+    val upcoming: UpcomingDuelUi? = null,
+    val lastDuel: LastDuelUi? = null,
+    /** "Challenge a friend": the list of friends to pick from is open. */
+    val pickingFriend: Boolean = false,
 )
 
 sealed interface FriendsAction {
@@ -70,11 +91,20 @@ sealed interface FriendsAction {
     data object OnCloseMenu : FriendsAction
     data object OnAddFriend : FriendsAction
     data object OnOpenAccount : FriendsAction
+    data class OnOpenChallenge(val duelId: String) : FriendsAction
+    data class OnCancelChallenge(val duelId: String) : FriendsAction
+    data class OnChallenge(val person: Person) : FriendsAction
+    data object OnChallengeAFriend : FriendsAction
+    data object OnClosePicker : FriendsAction
+    data object OnOpenLastDuel : FriendsAction
 }
 
 sealed interface FriendsEvent {
     data object OpenAddFriend : FriendsEvent
     data class OpenAccount(val account: AccountState) : FriendsEvent
+    data class OpenIncoming(val duelId: String) : FriendsEvent
+    data class OpenChallenge(val friendId: String, val name: String) : FriendsEvent
+    data class OpenResult(val duelId: String) : FriendsEvent
 }
 
 /**
@@ -87,6 +117,8 @@ class FriendsViewModel(
     private val account: AccountRepository,
     private val seen: FriendRequestsSeen,
     private val clock: Clock,
+    private val duels: DuelRepository,
+    private val local: LocalDuelRepository,
     private val timeZone: () -> TimeZone,
 ) : ViewModel() {
 
@@ -148,6 +180,20 @@ class FriendsViewModel(
             FriendsAction.OnCloseMenu -> closeMenu()
             FriendsAction.OnAddFriend -> _events.trySend(FriendsEvent.OpenAddFriend)
             FriendsAction.OnOpenAccount -> _events.trySend(FriendsEvent.OpenAccount(account.state.value))
+            is FriendsAction.OnOpenChallenge -> _events.trySend(FriendsEvent.OpenIncoming(action.duelId))
+            is FriendsAction.OnCancelChallenge -> act {
+                val result = duels.cancel(action.duelId)
+                // My phone won't play it either.
+                if (result is Result.Success) local.remove(action.duelId)
+                result
+            }
+            is FriendsAction.OnChallenge -> {
+                _state.update { it.copy(menuFor = null, confirmingBlock = false, pickingFriend = false) }
+                _events.trySend(FriendsEvent.OpenChallenge(action.person.userId, action.person.name))
+            }
+            FriendsAction.OnChallengeAFriend -> _state.update { it.copy(pickingFriend = true) }
+            FriendsAction.OnClosePicker -> _state.update { it.copy(pickingFriend = false) }
+            FriendsAction.OnOpenLastDuel -> _state.value.lastDuel?.let { _events.trySend(FriendsEvent.OpenResult(it.duelId)) }
         }
     }
 
@@ -167,7 +213,9 @@ class FriendsViewModel(
             when (val result = friends.overview(today)) {
                 is Result.Success -> {
                     loadedAt = clock.now()
-                    show(result.data)
+                    // Duels are extra: if they can't be read, the friends still show.
+                    val duelList = (duels.duels(today.minus(DatePeriod(days = 1))) as? Result.Success)?.data.orEmpty()
+                    show(result.data, duelList, today)
                 }
                 is Result.Error -> _state.update { it.copy(loading = false, message = result.error.message()) }
             }
@@ -188,7 +236,7 @@ class FriendsViewModel(
         }
     }
 
-    private fun show(overview: FriendsOverview) {
+    private fun show(overview: FriendsOverview, duelList: List<Duel>, today: LocalDate) {
         val zone = timeZone()
         val crowned = crowned(overview.friends)
         val rows = ordered(overview.friends).map { morning ->
@@ -210,7 +258,10 @@ class FriendsViewModel(
                     text = if (request.incoming) "${person.name} (@${person.username}) wants to be friends" else "Waiting for ${person.name}",
                 )
             }
-        seen.update(overview.requests.any { it.incoming })
+        val challenges = duelList
+            .filter { !it.iChallenged && it.status == DuelStatus.WAITING && it.day >= today }
+            .map { ChallengeUi(it.id, "${it.opponent.name} challenges you ${dayWord(it.day, today)} · 3 cards · ${it.deckName}") }
+        seen.update(overview.requests.any { it.incoming } || challenges.isNotEmpty())
         _state.update {
             it.copy(
                 view = if (rows.isEmpty()) FriendsView.NO_FRIENDS else FriendsView.LIST,
@@ -218,6 +269,9 @@ class FriendsViewModel(
                 requests = requests,
                 loading = false,
                 message = null,
+                challenges = challenges,
+                upcoming = upcomingOf(duelList, today),
+                lastDuel = duelList.firstOrNull { d -> d.mine != null || d.theirs != null }?.let { d -> LastDuelUi(d.id, "vs ${d.opponent.name}") },
             )
         }
     }
@@ -231,6 +285,23 @@ class FriendsViewModel(
             AccountState.Unavailable, AccountState.SignedOut -> SIGNED_OUT
             is AccountState.NeedsProfile -> NEEDS_PROFILE
             is AccountState.SignedIn -> "in:${profile.userId}"
+        }
+
+        fun dayWord(day: LocalDate, today: LocalDate) = if (day == today) "today" else "tomorrow"
+
+        /** My next duel not played yet: one I sent (waiting, can be cancelled) or one accepted. */
+        fun upcomingOf(duelList: List<Duel>, today: LocalDate): UpcomingDuelUi? {
+            val next = duelList
+                .filter { it.day >= today && it.mine == null }
+                .filter { (it.iChallenged && it.status == DuelStatus.WAITING) || it.status == DuelStatus.ACCEPTED }
+                .minByOrNull { it.day } ?: return null
+            val name = next.opponent.name
+            val day = dayWord(next.day, today)
+            return if (next.status == DuelStatus.WAITING) {
+                UpcomingDuelUi(next.id, "Waiting for $name · $day", canCancel = true)
+            } else {
+                UpcomingDuelUi(next.id, "Duel with $name $day · ${next.deckName}", canCancel = false)
+            }
         }
 
         /** Up first (earliest up first), then not up yet, then those who don't share; each by name. */

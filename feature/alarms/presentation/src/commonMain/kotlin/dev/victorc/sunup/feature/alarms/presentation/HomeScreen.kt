@@ -86,9 +86,12 @@ fun HomeRoot(
     onOpenDecks: () -> Unit,
     onPreview: ((alarmId: String) -> Unit)? = null,
     onOpenAccount: (AccountState) -> Unit = {},
+    onOpenDuel: (duelId: String, incoming: Boolean) -> Unit = { _, _ -> },
 ) {
     val viewModel = koinViewModel<HomeViewModel>()
     val state by viewModel.state.collectAsStateWithLifecycle()
+    val duel by viewModel.duel.collectAsStateWithLifecycle()
+    val openDuel by rememberUpdatedState(onOpenDuel)
     val openAlarms by rememberUpdatedState(onOpenAlarms)
     val newAlarm by rememberUpdatedState(onNewAlarm)
     val openDeck by rememberUpdatedState(onOpenDeck)
@@ -97,6 +100,7 @@ fun HomeRoot(
     val openAccount by rememberUpdatedState(onOpenAccount)
 
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) { viewModel.onAction(HomeAction.OnLeave) }
+    LifecycleEventEffect(Lifecycle.Event.ON_START) { viewModel.onAction(HomeAction.OnShown) }
     LaunchedEffect(viewModel) {
         viewModel.events.collect { event ->
             when (event) {
@@ -106,6 +110,7 @@ fun HomeRoot(
                 HomeEvent.OpenDecks -> openDecks()
                 is HomeEvent.Preview -> preview?.invoke(event.alarmId)
                 is HomeEvent.OpenAccount -> openAccount(event.account)
+                is HomeEvent.OpenDuel -> openDuel(event.duelId, event.incoming)
             }
         }
     }
@@ -115,6 +120,7 @@ fun HomeRoot(
         canPreview = onPreview != null,
         permissions = rememberMorningPermissions(),
         alarmScreen = rememberAlarmScreenCheck(),
+        duel = duel,
     )
 }
 
@@ -126,6 +132,7 @@ fun HomeScreen(
     canPreview: Boolean,
     permissions: MorningPermissions,
     alarmScreen: AlarmScreenCheck = AlarmScreenCheck(problem = null, fix = {}),
+    duel: HomeDuelUi? = null,
 ) {
     val colors = SunupTheme.colors
     val spacing = SunupTheme.spacing
@@ -185,6 +192,8 @@ fun HomeScreen(
                 } else {
                     NoAlarmCard(onAdd = { onAction(HomeAction.OnAddAlarm) }, modifier = Modifier.riseIn(0))
                 }
+
+                duel?.let { DuelCard(it, onOpen = { onAction(HomeAction.OnOpenDuel) }, modifier = Modifier.riseIn(0)) }
 
                 val deck = state.deck
                 if (deck != null) {
@@ -437,6 +446,28 @@ private fun AlarmCard(alarm: HomeAlarmUi, alarmCount: Int, onAction: (HomeAction
                     modifier = Modifier.clearAndSetSemantics {},
                 )
             }
+        }
+    }
+}
+
+/** A friend's challenge to answer, or a duel result that came in. */
+@Composable
+private fun DuelCard(duel: HomeDuelUi, onOpen: () -> Unit, modifier: Modifier) {
+    val colors = SunupTheme.colors
+    SunupRaised(
+        face = colors.indigo,
+        edge = colors.indigoShadow,
+        contentPadding = PaddingValues(SunupTheme.spacing.lg),
+        onClick = onOpen,
+        onClickLabel = if (duel.incoming) "See the challenge" else "See the result",
+        modifier = modifier.fillMaxWidth(),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(SunupTheme.spacing.md)) {
+            Column(Modifier.weight(1f)) {
+                Text("Morning duel", style = SunupTheme.typography.label, color = colors.onNightMuted)
+                Text(duel.title, style = SunupTheme.typography.title, color = colors.onIndigo)
+            }
+            Text(if (duel.incoming) "See it ›" else "Result ›", style = SunupTheme.typography.body, color = colors.sun)
         }
     }
 }

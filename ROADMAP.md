@@ -137,7 +137,7 @@ Needs M7's accounts. Build order from the PRD: sending cards first, to see if pe
 - [ ] Cards from a friend (mockup 18): accepted the night before (questions visible, answers hidden), "always accept from", silent decline, block and report on every card
 - [ ] Friend cards download the night before and play offline in the morning, like the rest
 - [ ] Push to friends' phones: FCM on Android, APNs on iOS, sent from an Edge Function
-- [ ] Morning duel (mockup 19): same cards for both, score and time, Rematch / Send GG / Share
+- [x] Morning duel (mockups 17 duel only, 18, 19), built 2026-11-24 on `friends-duel`, not tested yet: challenge with 3 cards from a deck or map pack, accept / Not tomorrow / Always accept / Block / Report, the duel's cards stop both alarms the next morning, score and time, the result with the month's lead, Rematch, Send GG; a card on Home. Not built: Share. Plan: `docs/superpowers/plans/2026-11-24-friends-2-duel.md`
 
 ### M10 · Squads (mockup 16, v1.4)
 - [ ] Study squads: a shared card pool with authors and upvotes, the same cards for everyone each morning on their own alarm time

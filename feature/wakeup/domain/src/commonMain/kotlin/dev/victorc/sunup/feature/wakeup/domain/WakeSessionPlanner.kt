@@ -1,5 +1,10 @@
 package dev.victorc.sunup.feature.wakeup.domain
 
+import dev.victorc.sunup.core.domain.duel.DuelCard
+import dev.victorc.sunup.core.domain.duel.DuelCardSource
+import dev.victorc.sunup.core.domain.duel.DuelCards
+import dev.victorc.sunup.core.domain.duel.LocalDuel
+import dev.victorc.sunup.core.domain.duel.LocalDuelRepository
 import dev.victorc.sunup.core.domain.learning.CardBuilder
 import dev.victorc.sunup.core.domain.learning.CardContent
 import dev.victorc.sunup.core.domain.learning.Deck
@@ -50,6 +55,8 @@ data class WakePlan(
     val silencing: List<MorningCard>,
     /** The optional quiet round after waking up (Normal mode only). */
     val bonus: List<MorningCard>,
+    /** This morning's duel, when its 3 cards are the silencing cards. */
+    val duel: LocalDuel? = null,
 )
 
 /**
@@ -65,9 +72,16 @@ class WakeSessionPlanner(
     private val clock: Clock,
     private val timeZone: () -> TimeZone = { TimeZone.currentSystemDefault() },
     private val random: Random = Random.Default,
-) {
+    /** The duels this phone will play; null: no duels (tests, previews). */
+    private val duels: LocalDuelRepository? = null,
+) : DuelCardSource {
 
-    suspend fun plan(alarm: WakeAlarm?): WakePlan {
+    /**
+     * [withDuel]: a real alarm (not a preview, the test alarm or the wake-up check's re-ring).
+     * Then a duel waiting for today replaces the silencing cards with its 3 cards, whatever
+     * the mode; if anything about it fails, the usual cards stop the alarm.
+     */
+    suspend fun plan(alarm: WakeAlarm?, withDuel: Boolean = false): WakePlan {
         val mode = alarm?.mode ?: WakeMode.NORMAL
         val fromDeck = try {
             planFromDeck(alarm, mode)
@@ -76,7 +90,67 @@ class WakeSessionPlanner(
         } catch (e: Exception) {
             null
         }
-        return fromDeck ?: quickMathPlan(mode)
+        val usual = fromDeck ?: quickMathPlan(mode)
+        if (!withDuel) return usual
+        val withTheDuel = try {
+            duelPlan(usual)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            null
+        }
+        return withTheDuel ?: usual
+    }
+
+    private suspend fun duelPlan(usual: WakePlan): WakePlan? {
+        val repository = duels ?: return null
+        val today = clock.now().toLocalDateTime(timeZone()).date
+        val duel = repository.waitingOn(today) ?: return null
+        // A card that can't be shown or solved must never stand between someone and their alarm.
+        if (duel.cards.size != DUEL_CARDS || !duel.cards.all { DuelCards.isPlayable(it.content) }) return null
+        return usual.copy(silencing = duel.cards.map { duelCard(it, duel) }, duel = duel)
+    }
+
+    /** The challenger's own cards keep their note, so their progress moves; the friend's have none. */
+    private suspend fun duelCard(card: DuelCard, duel: LocalDuel): MorningCard {
+        val label = "Duel vs ${duel.opponentName} · ${duel.deckName}"
+        val note = card.noteId?.takeIf { duel.iChallenged }?.let { id ->
+            try {
+                notes.getNote(id)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                null
+            }
+        } ?: return MorningCard(card.content, label)
+        val state = try {
+            reviews.statesInDeck(note.deckId).firstOrNull { it.noteId == note.id && it.direction == Direction.FORWARD }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            null
+        } ?: ReviewState(note.id, Direction.FORWARD)
+        return MorningCard(card.content, label, note, state)
+    }
+
+    /** A duel's 3 cards, picked from [deckId] like morning cards (maps included); null under 3. */
+    override suspend fun pick(deckId: String): List<DuelCard>? {
+        val deck = decks.getDeck(deckId) ?: return null
+        val deckNotes = notes.notesInDeck(deck.id)
+        if (deckNotes.size < DUEL_CARDS) return null
+        val states = reviews.statesInDeck(deck.id)
+        val picked = if (deck.kind == DeckKind.GEOGRAPHY) {
+            val region = GeoRegion.fromPackId(deck.builtInPackId) ?: GeoRegion.WORLD
+            val stateOf = states.filter { it.direction == Direction.FORWARD }.associateBy { it.noteId }
+            deckNotes.shuffled(random).take(DUEL_CARDS).map { note ->
+                mapCard(note, stateOf[note.id] ?: ReviewState(note.id, Direction.FORWARD), deck, deckNotes, region)
+            }
+        } else {
+            val today = clock.now().toLocalDateTime(timeZone()).date
+            randomCards(deck, deckNotes, states, wanted = DUEL_CARDS, today = today) { deck.name }
+        }
+        if (picked.size < DUEL_CARDS || !picked.all { DuelCards.isPlayable(it.content) }) return null
+        return picked.map { DuelCard(it.content, it.label, it.note?.id) }
     }
 
     /**
@@ -281,6 +355,9 @@ class WakeSessionPlanner(
 
     private companion object {
         const val BONUS_COUNT = 2
+
+        /** A duel is always 3 cards. */
+        const val DUEL_CARDS = 3
 
         /** How much more likely a card that's due again is to come up. */
         const val DUE_WEIGHT = 3

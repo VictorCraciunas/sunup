@@ -1,6 +1,7 @@
 package dev.victorc.sunup.core.data
 
 import dev.victorc.sunup.core.domain.backup.BackupMarks
+import dev.victorc.sunup.core.domain.duel.LocalDuelRepository
 import dev.victorc.sunup.core.domain.learning.DeckRepository
 import dev.victorc.sunup.core.domain.learning.NoteRepository
 import dev.victorc.sunup.core.domain.learning.ReviewRepository
@@ -20,6 +21,7 @@ val dataModule = module {
     single<ReviewRepository> { RoomReviewRepository(states = get(), log = get(), clock = get()) }
     single<WakeAlarmRepository> { RoomWakeAlarmRepository(dao = get(), clock = get()) }
     single<WakeSessionRepository> { RoomWakeSessionRepository(dao = get(), clock = get()) }
+    single<LocalDuelRepository> { RoomLocalDuelRepository(dao = get(), clock = get()) }
     single { SampleDeckSeeder(decks = get(), notes = get()) }
     single { GeoDeckSeeder(decks = get(), notes = get()) }
 }

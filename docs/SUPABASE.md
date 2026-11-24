@@ -33,12 +33,15 @@ A file is meant to run once. Running it a second time fails with "relation ... a
 | `20261122000002_backup.sql` | The backup: `decks`, `notes` (cards), `review_states` (card progress), `review_log` (answers), `wake_sessions` (mornings), `alarms`, `app_settings`. Each is a twin of the phone's table, per person, with the same privacy rules |
 | `20261123000001_backup_remove_deleted.sql` | A deleted card's progress goes with it, and removes the decks, cards and alarms an earlier backup kept marked as deleted |
 | `20261123000002_friends.sql` | Friends: an invite code for every profile (`SUN-` and 6 characters), `friend_requests`, `friendships`, `blocks`, `sunrises` (one wake-up note per person per day), `invite_lookups` (the limit on trying codes), and the functions the app calls for everything about other people |
+| `20261124000001_duels.sql` | The morning duel: `duels` (a challenge with its 3 frozen cards), `duel_plays` (each person's score), `duel_auto_accept` ("Always accept from …"), `reports` (reported duels, for you to read in the Table Editor), and the functions the app calls (`send_duel`, `answer_duel`, `my_duels`…) |
 
 After running it, **Table Editor** shows `profiles` and does not mark it "Unrestricted", and **Authentication → Policies** lists four policies for it.
 
 A quick check in the SQL Editor: `select public.username_available('some.name');` answers `true` while nobody has that username.
 
 After the friends file, **Table Editor** shows five more tables, none marked "Unrestricted", and `profiles` has an `invite_code` column filled for every row. In the SQL Editor, `select invite_code from public.profiles;` lists codes like `SUN-4K7Q9M`. The app reads none of these tables directly except its own `sunrises`: everything about another person goes through the functions (`find_people`, `person_for_invite`, `friends_this_morning`…), which check friendship, blocks and that person's privacy choices. The Security Advisor warns that signed-in users can run these "security definer" functions: that is on purpose, like `username_available`.
+
+After the duels file, **Table Editor** shows four more tables (`duels`, `duel_plays`, `duel_auto_accept`, `reports`), none marked "Unrestricted" and none with the globe: the app reaches them only through the functions. Reported duels appear in `reports`.
 
 After the backup file, **Table Editor** shows seven more tables, none marked "Unrestricted". They fill up by themselves once someone is signed in on a phone: open the app, then look at `decks` or `alarms`. The Table Editor shows everyone's rows (you are the project's owner); the app only ever sees the signed-in person's.
 

@@ -16,6 +16,8 @@ data class WakeUpState(
     val phase: WakePhase = WakePhase.LOADING,
     /** How many cards stop the alarm this morning, for the ringing screen. */
     val silencingCount: Int = 0,
+    /** This morning is a duel against this friend (its 3 cards stop the alarm). */
+    val duelWith: String? = null,
     /** A preview: no sound, nothing saved. */
     val isPreview: Boolean = false,
     /** "07:01": when the last silencing card stopped the alarm. */

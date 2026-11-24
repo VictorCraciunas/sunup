@@ -6,6 +6,7 @@ import androidx.room.Query
 import androidx.room.Upsert
 import dev.victorc.sunup.core.database.entity.AlarmEntity
 import dev.victorc.sunup.core.database.entity.DeckEntity
+import dev.victorc.sunup.core.database.entity.DuelEntity
 import dev.victorc.sunup.core.database.entity.NoteEntity
 import dev.victorc.sunup.core.database.entity.ReviewLogEntity
 import dev.victorc.sunup.core.database.entity.ReviewStateEntity
@@ -188,4 +189,23 @@ interface WakeSessionDao {
     /** For the backup: every morning changed at or after [since]. */
     @Query("SELECT * FROM wake_sessions WHERE updatedAt >= :since ORDER BY updatedAt")
     suspend fun changedSince(since: Long): List<WakeSessionEntity>
+}
+
+@Dao
+interface DuelDao {
+    @Upsert
+    suspend fun upsert(duel: DuelEntity)
+
+    @Query("SELECT * FROM duels WHERE id = :id")
+    suspend fun get(id: String): DuelEntity?
+
+    /** The duel for that day whose first card wasn't shown yet (and not played: that also counts as started). */
+    @Query("SELECT * FROM duels WHERE epochDay = :epochDay AND startedAt IS NULL AND playJson IS NULL AND deletedAt IS NULL ORDER BY id LIMIT 1")
+    suspend fun waitingOn(epochDay: Long): DuelEntity?
+
+    @Query("SELECT * FROM duels WHERE playJson IS NOT NULL AND playSent = 0 AND deletedAt IS NULL")
+    suspend fun unsentPlays(): List<DuelEntity>
+
+    @Query("SELECT * FROM duels WHERE deletedAt IS NULL ORDER BY epochDay DESC")
+    suspend fun all(): List<DuelEntity>
 }

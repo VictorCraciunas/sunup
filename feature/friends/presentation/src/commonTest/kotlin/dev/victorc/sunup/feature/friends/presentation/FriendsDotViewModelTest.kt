@@ -19,6 +19,7 @@ import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
+import kotlinx.datetime.LocalDate
 import kotlinx.datetime.TimeZone
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -27,6 +28,7 @@ class FriendsDotViewModelTest {
     private val dispatcher = StandardTestDispatcher()
     private val friends = FakeFriends()
     private val seen = FriendRequestsSeen()
+    private val duels = FakeDuels()
     private val clock = object : Clock {
         override fun now(): Instant = Instant.parse("2026-11-23T09:00:00Z")
     }
@@ -42,7 +44,7 @@ class FriendsDotViewModelTest {
     @AfterTest
     fun tearDown() = Dispatchers.resetMain()
 
-    private fun viewModel(account: FakeAccount) = FriendsDotViewModel(friends, account, seen, clock, timeZone = { TimeZone.UTC })
+    private fun viewModel(account: FakeAccount) = FriendsDotViewModel(friends, account, seen, clock, duels = duels, timeZone = { TimeZone.UTC })
 
     @Test
     fun theDotAppearsOnceTheAccountHasLoaded() = runTest(dispatcher) {
@@ -54,6 +56,15 @@ class FriendsDotViewModelTest {
         assertThat(seen.waiting.value).isFalse()
 
         account.state.value = signedIn
+        runCurrent()
+        assertThat(seen.waiting.value).isTrue()
+    }
+
+    @Test
+    fun aWaitingChallengeShowsTheDot() = runTest(dispatcher) {
+        friends.overviewResult = Result.Success(FriendsOverview(emptyList(), emptyList()))
+        duels.list = listOf(aDuel(day = LocalDate(2026, 11, 24)))
+        viewModel(FakeAccount())
         runCurrent()
         assertThat(seen.waiting.value).isTrue()
     }

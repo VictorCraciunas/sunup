@@ -115,6 +115,7 @@ private val iosDatabaseModule = module {
     single { get<SunupDatabase>().reviewLogDao() }
     single { get<SunupDatabase>().alarmDao() }
     single { get<SunupDatabase>().wakeSessionDao() }
+    single { get<SunupDatabase>().duelDao() }
     single { RestoreWriter(get()) }
 }
 

@@ -47,17 +47,29 @@ import org.koin.compose.viewmodel.koinViewModel
 
 /** The Friends tab (mockups 12, M8, M9, without what part 2 adds: duels). */
 @Composable
-fun FriendsRoot(onAddFriend: () -> Unit, onOpenAccount: (AccountState) -> Unit) {
+fun FriendsRoot(
+    onAddFriend: () -> Unit,
+    onOpenAccount: (AccountState) -> Unit,
+    onOpenIncoming: (duelId: String) -> Unit,
+    onOpenChallenge: (friendId: String, name: String) -> Unit,
+    onOpenResult: (duelId: String) -> Unit,
+) {
     val viewModel = koinViewModel<FriendsViewModel>()
     val state by viewModel.state.collectAsStateWithLifecycle()
     val add by rememberUpdatedState(onAddFriend)
     val openAccount by rememberUpdatedState(onOpenAccount)
+    val openIncoming by rememberUpdatedState(onOpenIncoming)
+    val openChallenge by rememberUpdatedState(onOpenChallenge)
+    val openResult by rememberUpdatedState(onOpenResult)
 
     LaunchedEffect(viewModel) {
         viewModel.events.collect { event ->
             when (event) {
                 FriendsEvent.OpenAddFriend -> add()
                 is FriendsEvent.OpenAccount -> openAccount(event.account)
+                is FriendsEvent.OpenIncoming -> openIncoming(event.duelId)
+                is FriendsEvent.OpenChallenge -> openChallenge(event.friendId, event.name)
+                is FriendsEvent.OpenResult -> openResult(event.duelId)
             }
         }
     }
@@ -98,6 +110,7 @@ fun FriendsScreen(state: FriendsState, onAction: (FriendsAction) -> Unit) {
     }
 
     state.menuFor?.let { FriendMenu(it, state.confirmingBlock, onAction) }
+    if (state.pickingFriend) FriendPicker(state, onAction)
 }
 
 @Composable
@@ -275,10 +288,33 @@ private fun Step(number: Int, text: String) {
 private fun ListBody(state: FriendsState, onAction: (FriendsAction) -> Unit) {
     val spacing = SunupTheme.spacing
     Requests(state, onAction)
+    DuelParts(state, onAction)
     state.message?.let { FriendsMessage(it) }
     Column(Modifier.riseIn(1), verticalArrangement = Arrangement.spacedBy(spacing.sm)) {
         SunupFieldLabel("This morning")
         state.friends.forEach { row -> FriendRow(row, onClick = { onAction(FriendsAction.OnFriendMenu(row.person)) }) }
+    }
+    // Mockup 12's two buttons, for the duel (Wake a friend and Send cards come later).
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .riseIn(2),
+        horizontalArrangement = Arrangement.spacedBy(spacing.sm),
+    ) {
+        SunupButton(
+            "Challenge a friend",
+            onClick = { onAction(FriendsAction.OnChallengeAFriend) },
+            style = SunupButtonStyle.Secondary,
+            modifier = Modifier.weight(1f),
+        )
+        state.lastDuel?.let { last ->
+            SunupButton(
+                "Last duel · ${last.text}",
+                onClick = { onAction(FriendsAction.OnOpenLastDuel) },
+                style = SunupButtonStyle.Secondary,
+                modifier = Modifier.weight(1f),
+            )
+        }
     }
     SunupButton(
         "Add a friend",
@@ -373,13 +409,90 @@ private fun FriendRow(row: FriendRowUi, onClick: () -> Unit) {
     }
 }
 
-/** Remove friend, or Block (asked first). */
+/** Challenges to answer, and my next duel. */
+@Composable
+private fun DuelParts(state: FriendsState, onAction: (FriendsAction) -> Unit) {
+    if (state.challenges.isEmpty() && state.upcoming == null) return
+    val colors = SunupTheme.colors
+    val spacing = SunupTheme.spacing
+    Column(Modifier.riseIn(0), verticalArrangement = Arrangement.spacedBy(spacing.sm)) {
+        SunupFieldLabel("Morning duel")
+        state.challenges.forEach { challenge ->
+            FriendsCard(
+                onClick = { onAction(FriendsAction.OnOpenChallenge(challenge.duelId)) },
+                onClickLabel = "See the challenge",
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = spacing.lg, vertical = spacing.md),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(spacing.md),
+                ) {
+                    Text(challenge.text, style = SunupTheme.typography.body, color = colors.ink, modifier = Modifier.weight(1f))
+                    PillButton("See it", face = colors.sun, ink = colors.onSun, onClick = null)
+                }
+            }
+        }
+        state.upcoming?.let { upcoming ->
+            FriendsCard {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = spacing.lg, vertical = spacing.md),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(spacing.md),
+                ) {
+                    Text(upcoming.text, style = SunupTheme.typography.body, color = colors.ink, modifier = Modifier.weight(1f))
+                    if (upcoming.canCancel) {
+                        PillButton(
+                            "Cancel",
+                            face = colors.indigoContainer,
+                            ink = colors.indigo,
+                            onClick = if (state.busy) null else ({ onAction(FriendsAction.OnCancelChallenge(upcoming.duelId)) }),
+                            onClickLabel = "Cancel the challenge",
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** "Challenge a friend": pick who. */
+@Composable
+private fun FriendPicker(state: FriendsState, onAction: (FriendsAction) -> Unit) {
+    SunupSheet(title = "Challenge a friend", onDismiss = { onAction(FriendsAction.OnClosePicker) }) {
+        state.friends.forEach { row ->
+            FriendsCard(onClick = { close { onAction(FriendsAction.OnChallenge(row.person)) } }, onClickLabel = "Challenge ${row.person.name}") {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = SunupTheme.spacing.lg, vertical = SunupTheme.spacing.sm),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(SunupTheme.spacing.md),
+                ) {
+                    FriendAvatar(row.person, size = SunupTheme.sizes.minTouchTarget * 0.8f)
+                    Text(row.person.name, style = SunupTheme.typography.title, color = SunupTheme.colors.ink)
+                }
+            }
+        }
+        SunupTextButton("Cancel", onClick = { close { onAction(FriendsAction.OnClosePicker) } })
+    }
+}
+
+/** Challenge, Remove friend, or Block (asked first). */
 @Composable
 private fun FriendMenu(person: Person, confirmingBlock: Boolean, onAction: (FriendsAction) -> Unit) {
     val colors = SunupTheme.colors
     SunupSheet(title = person.name, onDismiss = { onAction(FriendsAction.OnCloseMenu) }) {
         if (!confirmingBlock) {
             Text("@${person.username}", style = SunupTheme.typography.body, color = colors.inkMuted)
+            SunupButton(
+                "Challenge ${person.name}",
+                onClick = { close { onAction(FriendsAction.OnChallenge(person)) } },
+                modifier = Modifier.fillMaxWidth(),
+            )
             SunupButton(
                 "Remove friend",
                 onClick = { close { onAction(FriendsAction.OnRemove) } },

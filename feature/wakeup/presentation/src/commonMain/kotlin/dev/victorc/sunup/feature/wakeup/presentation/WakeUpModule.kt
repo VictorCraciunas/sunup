@@ -1,5 +1,6 @@
 package dev.victorc.sunup.feature.wakeup.presentation
 
+import dev.victorc.sunup.core.domain.duel.DuelCardSource
 import dev.victorc.sunup.core.domain.learning.CardBuilder
 import dev.victorc.sunup.core.geo.BundledGeoAtlasSource
 import dev.victorc.sunup.core.geo.GeoAtlasSource
@@ -12,7 +13,9 @@ val wakeUpModule = module {
     single { CardBuilder() }
     // One copy of the map in memory, read on first use.
     single<GeoAtlasSource> { BundledGeoAtlasSource() }
-    factory { WakeSessionPlanner(decks = get(), notes = get(), reviews = get(), cards = get(), clock = get()) }
+    factory { WakeSessionPlanner(decks = get(), notes = get(), reviews = get(), cards = get(), clock = get(), duels = get()) }
+    // A duel's 3 cards are picked like morning cards (the Friends tab's Challenge screen).
+    factory<DuelCardSource> { get<WakeSessionPlanner>() }
     viewModel { params ->
         WakeUpViewModel(
             alarmId = params.get(),
@@ -28,6 +31,9 @@ val wakeUpModule = module {
             clock = get(),
             // Resolved only once the morning ended with the person up (syncModule).
             sunrises = lazy { get() },
+            duels = get(),
+            // Like sunrises: only once the duel was played.
+            duelSync = lazy { get() },
         )
     }
 }

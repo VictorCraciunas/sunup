@@ -107,6 +107,14 @@ THIS MORNING
 - **Who wins:** both played: more right first, then less time; same both ways is a draw. Accepted and only one played: the one who played wins ("Andrei didn't play"). Not accepted, or the friend's cards never reached their phone: no result, not counted. "You lead 4–3 this month" counts wins only, per calendar month, between the two of you.
 - **Each card is fixed when the challenge is sent:** the question, the answer, the wrong answers and, for maps, which game (Name the country or Find on the map), so both really play the same card.
 
+### How part 2 is built (approved by Victor on 2026-11-24)
+
+- **Cards are frozen when the challenge is sent.** The challenger's phone picks 3 cards from the deck the way morning cards are picked (the morning planner does it, behind an interface in `:core:domain`, so `:feature:friends` doesn't depend on `:feature:wakeup`) and stores what each card shows (question, choices, right answer, map and game). Supabase keeps that copy; the friend's phone downloads it on accept (or, auto-accepted, the next time the app opens). Only the challenger's own copy remembers which of their cards each one is, so their progress moves.
+- **On the phone:** a local table of duels (a database version), never on the ring path: the morning planner reads it the way it reads decks, and anything missing or broken falls back to the usual cards. On Android before the first unlock after a restart, the database is locked: usual cards, duel not played.
+- **The morning:** on the duel's date, the first real alarm stopped with cards (not a preview, the test alarm or the wake-up check's re-ring) uses the duel's 3 cards as its silencing cards whatever the mode; showing the first one uses the duel up. Bonus round and wake-up check unchanged.
+- **The result** is kept on the phone and sent after the alarm stops (once the phone was unlocked), or the next time the app opens.
+- **Screens:** Challenge (mockup 17, Duel only), Incoming challenge (18), Result (19), the Friends tab's challenge parts, and a card on Home. Without push, a friend only sees a challenge when they open Sunup.
+
 ## Decided by Victor
 
 - Only: the Friends tab with wake-up times, adding friends (username, code, invite link), and the duel. The rest waits.

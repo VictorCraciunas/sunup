@@ -11,6 +11,10 @@ import assertk.assertions.isTrue
 import dev.victorc.sunup.core.domain.DataError
 import dev.victorc.sunup.core.domain.EmptyResult
 import dev.victorc.sunup.core.domain.Result
+import dev.victorc.sunup.core.domain.duel.DuelCard
+import dev.victorc.sunup.core.domain.duel.DuelPlay
+import dev.victorc.sunup.core.domain.duel.LocalDuel
+import dev.victorc.sunup.core.domain.duel.LocalDuelRepository
 import dev.victorc.sunup.core.domain.learning.CardBuilder
 import dev.victorc.sunup.core.domain.learning.CardContent
 import dev.victorc.sunup.core.domain.learning.Deck
@@ -93,6 +97,7 @@ class WakeSessionPlannerTest {
         states: List<ReviewState> = emptyList(),
         decksFail: Boolean = false,
         seed: Int = 3,
+        duels: LocalDuelRepository? = null,
     ) = WakeSessionPlanner(
         decks = FakeDecks(decks, decksFail),
         notes = FakeNotes(notes),
@@ -101,7 +106,90 @@ class WakeSessionPlannerTest {
         clock = FixedClock,
         timeZone = { TimeZone.UTC },
         random = Random(seed),
+        duels = duels,
     )
+
+    // Duels
+
+    private val duelCards = listOf(
+        DuelCard(CardContent.PickMeaning("la almohada", listOf("pillow", "yawn", "bed", "dream"), 0), "Spanish", noteId = "n0"),
+        DuelCard(CardContent.TrueFalse("Lisbon is in Spain", false, null), "Trivia", noteId = "n1"),
+        DuelCard(CardContent.QuickMath("7 × 8", listOf(54, 56, 58, 64), 1), "Quick math"),
+    )
+
+    private fun waitingDuel(iChallenged: Boolean) = LocalDuel(
+        id = "d1", day = today, deckName = "Spanish", opponentName = "Andrei", iChallenged = iChallenged, cards = duelCards,
+    )
+
+    @Test
+    fun aDuelReplacesTheSilencingCards() = runTest {
+        val duels = PlannerDuels(waitingDuel(iChallenged = false))
+        val plan = planner(duels = duels).plan(alarm(WakeMode.GENTLE), withDuel = true)
+        assertThat(plan.silencing.map { it.content }).isEqualTo(duelCards.map { it.content })
+        assertThat(plan.silencing.map { it.label }.toSet()).isEqualTo(setOf("Duel vs Andrei · Spanish"))
+        assertThat(plan.duel?.id).isEqualTo("d1")
+        assertThat(plan.mode).isEqualTo(WakeMode.GENTLE)
+    }
+
+    @Test
+    fun noDuelWhenNotAllowed() = runTest {
+        val duels = PlannerDuels(waitingDuel(iChallenged = false))
+        val plan = planner(duels = duels).plan(alarm(WakeMode.GENTLE), withDuel = false)
+        assertThat(plan.silencing).hasSize(1)
+        assertThat(plan.duel).isNull()
+        assertThat(duels.asked).isEqualTo(0)
+    }
+
+    @Test
+    fun aStartedDuelIsNotUsedAgain() = runTest {
+        // waitingOn answers only duels whose first card wasn't shown: none left.
+        val plan = planner(duels = PlannerDuels(null)).plan(alarm(WakeMode.NORMAL), withDuel = true)
+        assertThat(plan.duel).isNull()
+        assertThat(plan.silencing).hasSize(1)
+    }
+
+    @Test
+    fun aBrokenDuelFallsBackToTheUsualCards() = runTest {
+        val plan = planner(duels = PlannerDuels(null, fail = true)).plan(alarm(WakeMode.NORMAL), withDuel = true)
+        assertThat(plan.duel).isNull()
+        assertThat(plan.silencing).hasSize(1)
+        assertThat(plan.bonus).hasSize(2)
+    }
+
+    @Test
+    fun aDuelWithACardThatCantBePlayedFallsBack() = runTest {
+        val broken = waitingDuel(iChallenged = false).copy(
+            cards = duelCards.take(2) + DuelCard(CardContent.PickMeaning("x", listOf("a", "b"), 9), "Spanish"),
+        )
+        val plan = planner(duels = PlannerDuels(broken)).plan(alarm(WakeMode.GENTLE), withDuel = true)
+        assertThat(plan.duel).isNull()
+        assertThat(plan.silencing).hasSize(1)
+    }
+
+    @Test
+    fun challengerCardsCarryTheirNotes() = runTest {
+        val plan = planner(duels = PlannerDuels(waitingDuel(iChallenged = true))).plan(alarm(WakeMode.GENTLE), withDuel = true)
+        assertThat(plan.silencing.map { it.noteId() }).containsExactly("n0", "n1", null)
+    }
+
+    @Test
+    fun friendCardsHaveNoNote() = runTest {
+        val plan = planner(duels = PlannerDuels(waitingDuel(iChallenged = false))).plan(alarm(WakeMode.GENTLE), withDuel = true)
+        assertThat(plan.silencing.map { it.noteId() }).containsExactly(null, null, null)
+    }
+
+    @Test
+    fun pickGivesThreeCardsWithNoteIds() = runTest {
+        val picked = planner().pick("es")
+        assertThat(picked).isNotNull()
+        assertThat(picked!!).hasSize(3)
+        assertThat(picked.map { it.noteId }.toSet().size).isEqualTo(3)
+    }
+
+    @Test
+    fun aTinyDeckCantDuel() = runTest {
+        assertThat(planner(notes = words.take(2)).pick("es")).isNull()
+    }
 
     private fun alarm(mode: WakeMode) = WakeAlarm(id = "a", time = LocalTime(7, 0), mode = mode)
 
@@ -286,4 +374,22 @@ class WakeSessionPlannerTest {
         assertThat(gradeFor(0)).isEqualTo(Grade.GOOD)
         assertThat(gradeFor(1)).isEqualTo(Grade.AGAIN)
     }
+}
+
+private class PlannerDuels(private val waiting: LocalDuel?, private val fail: Boolean = false) : LocalDuelRepository {
+    var asked = 0
+
+    override suspend fun waitingOn(day: LocalDate): LocalDuel? {
+        asked++
+        if (fail) throw IllegalStateException("database locked")
+        return waiting?.takeIf { it.day == day }
+    }
+
+    override suspend fun save(duel: LocalDuel): EmptyResult<DataError.Local> = Result.Success(Unit)
+    override suspend fun markStarted(id: String, at: Instant): EmptyResult<DataError.Local> = Result.Success(Unit)
+    override suspend fun savePlay(id: String, play: DuelPlay): EmptyResult<DataError.Local> = Result.Success(Unit)
+    override suspend fun unsentPlays(): List<LocalDuel> = emptyList()
+    override suspend fun markPlaySent(id: String): EmptyResult<DataError.Local> = Result.Success(Unit)
+    override suspend fun all(): List<LocalDuel> = emptyList()
+    override suspend fun remove(id: String): EmptyResult<DataError.Local> = Result.Success(Unit)
 }

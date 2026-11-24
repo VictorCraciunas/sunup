@@ -7,6 +7,7 @@ import dev.victorc.sunup.core.domain.Result
 import dev.victorc.sunup.core.domain.account.AccountRepository
 import dev.victorc.sunup.core.domain.account.AccountState
 import dev.victorc.sunup.core.domain.account.AvatarColor
+import dev.victorc.sunup.core.domain.duel.DuelRepository
 import dev.victorc.sunup.core.domain.learning.Deck
 import dev.victorc.sunup.core.domain.learning.DeckKind
 import dev.victorc.sunup.core.domain.learning.DeckRepository
@@ -28,8 +29,10 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.launchIn
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.receiveAsFlow
@@ -39,6 +42,10 @@ import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.plus
 import kotlinx.datetime.toLocalDateTime
+import kotlin.time.Clock
+import kotlinx.datetime.minus
+import kotlinx.datetime.DatePeriod
+import kotlinx.coroutines.Job
 
 data class HomeState(
     val loading: Boolean = true,
@@ -118,6 +125,10 @@ sealed interface HomeAction {
 
     /** The phone said no to location ([forWeather]) or the calendar. */
     data class OnPermissionDenied(val forWeather: Boolean) : HomeAction
+
+    /** Home came into view: looks for a challenge or a duel result (signed in only). */
+    data object OnShown : HomeAction
+    data object OnOpenDuel : HomeAction
 }
 
 sealed interface HomeEvent {
@@ -129,6 +140,9 @@ sealed interface HomeEvent {
     /** The avatar was tapped; [account] says which screen fits (sign in, profile, You). */
     data class OpenAccount(val account: AccountState) : HomeEvent
     data class Preview(val alarmId: String) : HomeEvent
+
+    /** [incoming]: a challenge to answer; otherwise a result. */
+    data class OpenDuel(val duelId: String, val incoming: Boolean) : HomeEvent
 }
 
 /** Home (the original mockup): streak, next alarm, its deck's progress, and this week. */
@@ -141,11 +155,19 @@ class HomeViewModel(
     sessions: WakeSessionRepository,
     private val settings: AppSettingsRepository,
     private val account: AccountRepository,
+    /** Friends' duels, for the duel card (read only when signed in; never on the alarm's path). */
+    private val duels: DuelRepository,
     private val timeZone: () -> TimeZone = { TimeZone.currentSystemDefault() },
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(HomeState())
     val state: StateFlow<HomeState> = _state.asStateFlow()
+
+    private val _duel = MutableStateFlow<HomeDuelUi?>(null)
+
+    /** The duel card under the alarm; null for none. Kept apart from [state], which is rebuilt every minute. */
+    val duel: StateFlow<HomeDuelUi?> = _duel.asStateFlow()
+    private var duelJob: Job? = null
 
     private val _events = Channel<HomeEvent>(Channel.BUFFERED)
     val events = _events.receiveAsFlow()
@@ -192,6 +214,14 @@ class HomeViewModel(
         account.state
             .onEach { accountState -> _state.update { it.copy(account = homeAccount(accountState)) } }
             .launchIn(viewModelScope)
+
+        // At app start the account reads as signed out until the saved sign-in is loaded: look
+        // for a duel as soon as it's signed in, and clear the card when it isn't.
+        account.state
+            .map { it is AccountState.SignedIn }
+            .distinctUntilChanged()
+            .onEach { signedIn -> if (signedIn) loadDuel() else _duel.value = null }
+            .launchIn(viewModelScope)
     }
 
     fun onAction(action: HomeAction) {
@@ -202,6 +232,8 @@ class HomeViewModel(
             HomeAction.OnOpenDeck -> _state.value.deck?.let { send(HomeEvent.OpenDeck(it.id)) }
             HomeAction.OnOpenDecks -> send(HomeEvent.OpenDecks)
             HomeAction.OnOpenAccount -> send(HomeEvent.OpenAccount(account.state.value))
+            HomeAction.OnShown -> loadDuel()
+            HomeAction.OnOpenDuel -> _duel.value?.let { send(HomeEvent.OpenDuel(it.duelId, it.incoming)) }
             HomeAction.OnPreview -> _state.value.alarm?.let { send(HomeEvent.Preview(it.id)) }
             HomeAction.OnDismissMessage -> _state.update { it.copy(message = null) }
             HomeAction.OnLeave -> heldAlarmId.value = null
@@ -216,6 +248,19 @@ class HomeViewModel(
                     },
                 )
             }
+        }
+    }
+
+    private fun loadDuel() {
+        if (account.state.value !is AccountState.SignedIn) {
+            _duel.value = null
+            return
+        }
+        if (duelJob?.isActive == true) return
+        duelJob = viewModelScope.launch {
+            val today = Clock.System.now().toLocalDateTime(timeZone()).date
+            val result = duels.duels(today.minus(DatePeriod(days = 1)))
+            if (result is Result.Success) _duel.value = homeDuel(result.data, today)
         }
     }
 

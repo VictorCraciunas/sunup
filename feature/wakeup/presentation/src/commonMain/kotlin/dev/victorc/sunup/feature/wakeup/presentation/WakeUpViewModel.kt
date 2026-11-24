@@ -3,6 +3,8 @@ package dev.victorc.sunup.feature.wakeup.presentation
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dev.victorc.sunup.core.alarm.AlarmScheduler
+import dev.victorc.sunup.core.domain.duel.DuelSync
+import dev.victorc.sunup.core.domain.duel.LocalDuelRepository
 import dev.victorc.sunup.core.domain.learning.AnswerCheck
 import dev.victorc.sunup.core.domain.learning.AnswerMatcher
 import dev.victorc.sunup.core.domain.learning.CardContent
@@ -29,6 +31,7 @@ import dev.victorc.sunup.core.domain.wakeup.WakeOutcome
 import dev.victorc.sunup.core.domain.wakeup.WakeSession
 import dev.victorc.sunup.core.domain.wakeup.WakeSessionRepository
 import dev.victorc.sunup.core.domain.friends.SunriseSharing
+import dev.victorc.sunup.feature.wakeup.domain.DuelPlayTracker
 import dev.victorc.sunup.feature.wakeup.domain.MorningCard
 import dev.victorc.sunup.feature.wakeup.domain.WakePlan
 import dev.victorc.sunup.feature.wakeup.domain.WakeSessionPlanner
@@ -74,6 +77,10 @@ class WakeUpViewModel(
      * only once the morning ended with the person up.
      */
     private val sunrises: Lazy<SunriseSharing>,
+    /** The duels this phone will play (the database, like the cards). */
+    private val duels: LocalDuelRepository,
+    /** Sends the duel's play once the alarm is off. Lazy, like [sunrises]. */
+    private val duelSync: Lazy<DuelSync>,
     private val timeZone: () -> TimeZone = { TimeZone.currentSystemDefault() },
 ) : ViewModel() {
 
@@ -113,6 +120,9 @@ class WakeUpViewModel(
     // "You're up!" extras: fetched once, after the alarm has stopped (Rule #1).
     private var morningInfoStarted = false
 
+    // This morning's duel, while its cards are being played.
+    private var duelTracker: DuelPlayTracker? = null
+
     init {
         if (isFollowUpRing) {
             // Opened by the wake-up check's soft re-ring after Sunup was closed (e.g. swiped
@@ -126,12 +136,26 @@ class WakeUpViewModel(
 
     private fun loadPlan() {
         viewModelScope.launch {
-            val loaded = if (alarmId == PREVIEW_ALARM_ID) planner.preview() else planner.plan(loadAlarm())
-            val playable = withMapLoaded(loaded)
+            // Only a real alarm plays (and uses up) a duel.
+            val alarm = if (alarmId == PREVIEW_ALARM_ID) null else loadAlarm()
+            val loaded = if (alarmId == PREVIEW_ALARM_ID) planner.preview() else planner.plan(alarm, withDuel = countsForStreak)
+            var playable = withMapLoaded(loaded)
+            // A duel map card this phone can't draw: both must play the same cards, so no duel
+            // this morning (it stays waiting for a later ring today).
+            if (loaded.duel != null && playable.silencing.map { it.content } != loaded.silencing.map { it.content }) {
+                playable = withMapLoaded(planner.plan(alarm, withDuel = false))
+            }
             plan = playable
             if (countsForStreak) startSession()
             // The ringing screen first; its button shows the first card.
-            _state.update { it.copy(phase = WakePhase.RINGING, silencingCount = playable.silencing.size, isPreview = isPreview) }
+            _state.update {
+                it.copy(
+                    phase = WakePhase.RINGING,
+                    silencingCount = playable.silencing.size,
+                    isPreview = isPreview,
+                    duelWith = playable.duel?.opponentName,
+                )
+            }
         }
     }
 
@@ -182,12 +206,19 @@ class WakeUpViewModel(
             is WakeUpAction.OnMapTap -> mapTap(action.countryId, action.countryName)
 
             WakeUpAction.OnContinue -> continueOn()
-            WakeUpAction.OnWakeUp -> if (_state.value.phase == WakePhase.RINGING) startPhase(WakePhase.SILENCING, plan?.silencing.orEmpty())
+            WakeUpAction.OnWakeUp -> if (_state.value.phase == WakePhase.RINGING) {
+                // Used up before its first card shows, so a card that failed to show can't loop.
+                startDuel()
+                startPhase(WakePhase.SILENCING, plan?.silencing.orEmpty())
+            }
             WakeUpAction.OnStartBonus -> startPhase(WakePhase.BONUS, plan?.bonus.orEmpty())
             WakeUpAction.OnSkipBonus -> _state.update { it.copy(phase = WakePhase.DONE) }
             WakeUpAction.OnEmergencyStop -> {
+                val duringDuel = _state.value.phase == WakePhase.SILENCING
                 _state.update { it.copy(alarmStopped = true, stoppedWithoutCard = true, phase = WakePhase.DONE) }
                 viewModelScope.launch { _events.send(WakeUpEvent.StopAlarm) }
+                // A duel stopped halfway counts as played, with the cards answered so far.
+                if (duringDuel) finishDuel(upAt = null)
                 loadMorningInfo()
                 updateSession { if (it.outcome == WakeOutcome.UP) it else it.copy(outcome = WakeOutcome.STOPPED_WITHOUT_CARD) }
             }
@@ -330,11 +361,13 @@ class WakeUpViewModel(
         }
         record(cards[current.position], grades, current.phase)
         if (current.phase == WakePhase.BONUS) updateSession { it.copy(bonusCards = it.bonusCards + 1) }
+        if (current.phase == WakePhase.SILENCING) duelTracker?.answered(current.position, rightFirstTry = !solved.struggled)
         if (stopsAlarm) {
             viewModelScope.launch { _events.send(WakeUpEvent.StopAlarm) }
             startWakeCheck()
             loadMorningInfo()
             markUp(silencingCards = cards.size)
+            finishDuel(upAt = clock.now())
         }
     }
 
@@ -369,6 +402,30 @@ class WakeUpViewModel(
         val bonusItems = if (bonusCount > 0) plan?.bonus.orEmpty().map { it.toBonusItem() } else emptyList()
         _state.update { it.copy(phase = nextPhase, card = null, bonusItems = bonusItems) }
         loadMorningInfo()
+    }
+
+    /**
+     * The duel's first card is on screen: the duel is used up (a later alarm today gets the
+     * usual cards) and its clock starts.
+     */
+    private fun startDuel() {
+        val duel = plan?.duel ?: return
+        if (!countsForStreak || duelTracker != null) return
+        val now = clock.now()
+        duelTracker = DuelPlayTracker(cardCount = duel.cards.size, startedAt = now)
+        viewModelScope.launch { duels.markStarted(duel.id, now) }
+    }
+
+    /** The duel is over (the alarm stopped, or Emergency stop): keep the play, then send it. */
+    private fun finishDuel(upAt: Instant?) {
+        val duel = plan?.duel ?: return
+        val tracker = duelTracker ?: return
+        duelTracker = null
+        val play = tracker.finish(at = clock.now(), upAt = upAt)
+        viewModelScope.launch {
+            duels.savePlay(duel.id, play)
+            runCatching { duelSync.value.afterMorning() }
+        }
     }
 
     private fun startPhase(phase: WakePhase, phaseCards: List<MorningCard>) {

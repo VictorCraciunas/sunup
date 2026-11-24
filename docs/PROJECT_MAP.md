@@ -132,6 +132,11 @@ Most build errors here ("Unresolved reference", "Cannot access class … check y
 | `backup/BackupRepository.kt` | The backup interface the screens use (implemented in `core:sync`); `BackupMarks` (where each person's last backup is remembered), `BackupPause` (an alarm is ringing) |
 | `friends/Friends.kt` | `Person` (name, username, avatar colour: all Sunup shows of someone), `FriendMorning` (a friend and today's note), `FriendRequest`, `Relation` (NONE, REQUESTED, INCOMING, FRIEND), `FoundPerson`, `FriendsOverview`, `FriendsError` |
 | `friends/FriendsRepository.kt` | The friends interface the screens use (implemented in `core:sync`); `SunriseSharing` (sends the morning's wake-up note); `DeviceUnlocked` (Android: unlocked since it started) |
+| `duel/Duel.kt` | The morning duel: `DuelCard` (a frozen card), `DuelPlay`, `Duel` (from the server, the caller's side), `LocalDuel` (the phone's copy), `DuelStatus`, send / answer outcomes, `DuelOutcome` |
+| `duel/DuelRepositories.kt` | `DuelRepository` (Supabase, in `core:sync`), `LocalDuelRepository` (Room, in `core:data`), `DuelSync` (phone ↔ server), `DuelCardSource` (3 cards from a deck: the morning planner) |
+| `duel/DuelScore.kt` | Who won (right first time, then time; a draw), "You lead 4–3 this month" |
+| `duel/DuelCards.kt` | `isPlayable`: a friend's card the morning screen can show and solve (anything else falls back to the usual cards) |
+| `wakeup/FirstAlarmOn.kt` | The first alarm ringing on a given day ("Plays in your 07:00 wake-up") |
 | `friends/InviteLink.kt` | Invite codes and links: `linkFor`, `codeIn` (a `sunup://invite/…` link), `cleanCode`, `typedCode` (a code typed in the search, with its dash), `shareText`; `PendingInvite` (a link that opened the app, for `App.kt`) |
 | `account/SignInLink.kt` | `sunup://login`, the address the sign-in email's link opens (also in Android's manifest, iOS's Info.plist and Supabase's Redirect URLs) |
 | `wakeup/WakeAlarm.kt` | An alarm as the user sets it up (deck, `WakeMode`, label); `TEST_ALARM_ID` (onboarding's test ring) |
@@ -173,7 +178,8 @@ Nothing on the ring path may touch the network or the database. Alarms and the r
 |---|---|
 | `commonMain/SunupDatabase.kt` | The Room database and `buildSunupDatabase()` |
 | `commonMain/RestoreWriter.kt` | Restore: writes decks, cards, progress, answers and mornings in one transaction |
-| `commonMain/entity/Entities.kt` | Tables: decks, notes, review_states, review_log, alarms, wake_sessions (all with `updatedAt` / `deletedAt`) |
+| `commonMain/entity/Entities.kt` | Tables: decks, notes, review_states, review_log, alarms, wake_sessions, duels (the duels this phone will play; version 4) (all with `updatedAt` / `deletedAt`) |
+| `commonMain/duel/DuelCardJson.kt` / `DuelMappers.kt` | A duel's frozen cards and play as JSON (the same JSON the server keeps), refusing cards that can't be played; `LocalDuel` ↔ `DuelEntity` |
 | `commonMain/dao/Daos.kt` | All DAOs; each has `changedSince` for the backup |
 | `commonMain/mapper/Mappers.kt` | Entity ↔ domain model |
 | `androidMain/DatabaseModule.kt` | Koin `databaseModule` (opened lazily) |
@@ -185,6 +191,7 @@ Nothing on the ring path may touch the network or the database. Alarms and the r
 | File | What's in it |
 |---|---|
 | `RoomRepositories.kt` | Room-backed `Deck`, `Note`, `Review`, `WakeAlarm` and `WakeSession` repositories |
+| `RoomLocalDuelRepository.kt` | The duels this phone will play: keeps what happened on the phone (started, played, sent) when the server's copy comes again; a started duel is never removed |
 | `SafeLocal.kt` | Wraps database writes so failures become `DataError.Local` |
 | `SampleDeckSeeder.kt` | The sample Spanish deck for the test bench: a card of every game |
 | `GeoDeckSeeder.kt` | Builds a geography deck for a region from the map's country list |
@@ -243,7 +250,11 @@ The only module that knows Supabase. Never on the ring path: Koin creates it laz
 | `friends/UnavailableFriendsRepository.kt` | For builds without Supabase keys: every call answers "not signed in" |
 | `friends/SupabaseSunriseSharing.kt` | Sends the wake-up note (`sunrises`, one row per day): only once the phone was unlocked, signed in and sharing on; `catchUp` sends today's when the app opens. Never throws (tested in `SunriseSharingTest`) |
 | `androidMain/AndroidManifest.xml` | The `INTERNET` permission |
-| `supabase/migrations/*.sql` (repo root) | The database: `profiles` and `username_available`; the seven backup tables; a removed card's progress goes with it; friends (invite codes, requests, friendships, blocks, wake-up notes, and the functions for everything about other people); Row Level Security on all of them |
+| `duel/DuelRows.kt` | `my_duels`' rows (`DuelRow`, `PlayRow`) and `send_duel`'s answer, with their mapping (a row whose cards can't be read is left out) |
+| `duel/SupabaseDuelRepository.kt` | Each call is one of the duel functions (`send_duel`, `my_duels`, `answer_duel`, `cancel_duel`, `record_duel_play`, `duel_received`, `send_gg`, `report_duel`, `set_always_accept`) |
+| `duel/UnavailableDuelRepository.kt` | For builds without Supabase keys: no duels |
+| `duel/SupabaseDuelSync.kt` | After a duel morning and when the app opens: sends plays not sent, brings accepted duels for today and tomorrow onto the phone (only with an alarm that day) and tells the server they arrived, removes withdrawn ones not started. Only once unlocked and signed in; never throws (tested in `DuelSyncTest`) |
+| `supabase/migrations/*.sql` (repo root) | The database: `profiles` and `username_available`; the seven backup tables; a removed card's progress goes with it; friends (invite codes, requests, friendships, blocks, wake-up notes, and the functions for everything about other people); the morning duel (`duels`, `duel_plays`, `duel_auto_accept`, `reports`, and its functions); Row Level Security on all of them |
 | `supabase/functions/delete-account/index.ts` (repo root) | The Edge Function behind "Delete my account" |
 
 ## `core:geo`: the country map
@@ -275,7 +286,11 @@ The only module that knows Supabase. Never on the ring path: Koin creates it laz
 | `presentation/FriendsViewModel.kt` / `FriendsScreen.kt` | `FriendsRoot`: signed out (the example, M8), no profile, no friends yet (M9), the list (12): requests, this morning (order, lines, the crown), the friend's menu (Remove friend, Block) |
 | `presentation/AddFriendViewModel.kt` / `AddFriendScreen.kt` | `AddFriendRoot` (M5): your invite code and Share invite link, the username search (0.4 s pause, from 3 characters), Add / Requested / Friends; a typed code opens the invite |
 | `presentation/InviteViewModel.kt` / `InviteScreen.kt` | `InviteRoot`: whose code it is, Add / Not now; own code, unknown code, already friends, signed out |
-| `presentation/FriendsGate.kt` | `SunriseWhenOpened` (sends today's note when the app opens), `rememberFriendsDot` (the tab's dot) and `FriendRequestsSeen` (shared between the two view models) |
+| `presentation/ChallengeViewModel.kt` / `ChallengeScreen.kt` | `ChallengeRoot` (mockup 17, the duel only): pick a deck, the 3 cards, which alarm plays it, send (the phone keeps the cards) |
+| `presentation/IncomingDuelViewModel.kt` / `IncomingDuelScreen.kt` | `IncomingDuelRoot` (mockup 18): the questions, Accept for tomorrow / Not tomorrow (Undo), Always accept, Block, Report |
+| `presentation/DuelResultViewModel.kt` / `DuelResultScreen.kt` | `DuelResultRoot` (mockup 19): both scores, the month's lead, each card, Rematch tomorrow, Send GG |
+| `presentation/DuelText.kt` | A card's question and answer as text, the result's headline, weekday names |
+| `presentation/FriendsGate.kt` | `FriendsWhenOpened` (sends today's note and a duel's play, brings accepted duels onto the phone, when the app opens), `rememberFriendsDot` (the tab's dot: a request or a challenge) and `FriendRequestsSeen` (shared between the view models) |
 | `presentation/FriendsText.kt` | Error texts, times ("06:41"), avatars with the up dot, the crown, cards, pill buttons, `FriendsMessage` |
 | `presentation/ShareText.kt` (+ `androidMain`, `iosMain`) | `rememberShareText`: the phone's share sheet |
 | `presentation/FriendsModule.kt` | Koin `friendsModule` |
@@ -286,7 +301,8 @@ Saving goes through `AlarmService` in `core:alarm`.
 
 | File | What's in it |
 |---|---|
-| `presentation/HomeViewModel.kt` | Home state (`HomeAlarmUi`, `DeckProgressUi`, `WeekDayUi`, `HomeAccountUi` for the account button), actions, events: the alarm shown on the card, its deck's progress, streak and week from `Streaks` |
+| `presentation/HomeViewModel.kt` | Home state (`HomeAlarmUi`, `DeckProgressUi`, `WeekDayUi`, `HomeAccountUi` for the account button), actions, events: the alarm shown on the card, its deck's progress, streak and week from `Streaks`; the duel card (`duel`, read when Home is shown, signed in only) |
+| `presentation/HomeDuel.kt` | `homeDuel`: a challenge to answer, else a duel result from today or yesterday |
 | `presentation/HomeScreen.kt` | `HomeRoot` / `HomeScreen`: streak and cards chips, the alarm card with its switch and "All 3 ›", the floating New alarm button, deck card, This week, Preview button, the "On You're up!" weather and calendar switches |
 | `presentation/MorningPermissions.kt` (+ `androidMain` / `iosMain`) | `rememberMorningPermissions()`: location and calendar allowed?, and the prompts |
 | `presentation/AlarmScreenWarning.kt` (+ `androidMain` / `iosMain`) | `rememberAlarmScreenCheck()` and Home's "Your alarm can't open its screen" card: notifications or show-over-lock-screen off on Android, with the button to the setting |
@@ -339,7 +355,8 @@ Saving goes through `AlarmService` in `core:alarm`.
 
 | File | What's in it |
 |---|---|
-| `domain/WakeSessionPlanner.kt` | Picks this morning's cards: random, weighted toward due cards, per mode; geography plans; Preview all games; Quick math fallbacks |
+| `domain/WakeSessionPlanner.kt` | Picks this morning's cards: random, weighted toward due cards, per mode; geography plans; Preview all games; Quick math fallbacks; a duel's 3 cards as the silencing cards on a real alarm (`plan(alarm, withDuel)`), and picking 3 cards for a challenge (`DuelCardSource`) |
+| `domain/DuelPlayTracker.kt` | A duel being played: right first time per card, the time from the first card to the last answer |
 | `presentation/WakeUpState.kt` | MVI State, `CardUi` (Choice, Typing, Match, FindOnMap), Actions, Events; `PREVIEW_ALARM_ID`, `PREVIEW_ALARM_PREFIX` |
 | `presentation/WakeUpViewModel.kt` | Answers, grading, saving reviews, stopping the alarm, the wake-up check, loading the map; plays `TEST_ALARM_ID` as Gentle; `preview:<alarm id>` as practice; writes this morning's `WakeSession` and the "Up at 07:03" streak line |
 | `presentation/WakeUpScreen.kt` | `WakeUpRoot`, the phase switch, the card page, the wake-up check chip, "Still with me?", palettes |
@@ -392,9 +409,11 @@ Saving goes through `AlarmService` in `core:alarm`.
 
 **Alarm rings**: `DefaultAlarmScheduler.schedule` → `AndroidPlatformAlarmClock` (`setAlarmClock`) → at ring time `AlarmReceiver` → `AlarmRingingService` (sound first) → full-screen notification → `AlarmRingingActivity` → `WakeUpRoot`. After a reboot: `SystemEventReceiver` → `rescheduleAll`.
 
-**Morning flow**: `WakeUpViewModel` asks `WakeSessionPlanner.plan(alarm)` → cards built by `CardBuilder` (games chosen with `GameEligibility`) → shown as `CardUi` in `WakeUpScreen` / `WakeUpCards` → answers graded in the ViewModel → `SpacedRepetition.review` → saved through `ReviewRepository`. The last silencing card stops the alarm and starts the wake-up check (`AlarmScheduler.scheduleFollowUp`).
+**Morning flow**: `WakeUpViewModel` asks `WakeSessionPlanner.plan(alarm, withDuel)` → cards built by `CardBuilder` (games chosen with `GameEligibility`) → shown as `CardUi` in `WakeUpScreen` / `WakeUpCards` → answers graded in the ViewModel → `SpacedRepetition.review` → saved through `ReviewRepository`. The last silencing card stops the alarm and starts the wake-up check (`AlarmScheduler.scheduleFollowUp`).
 
-**Friends**: Friends tab → `FriendsViewModel` → `FriendsRepository.overview(today)` → `SupabaseFriendsRepository` → the functions `friends_this_morning` and `friend_requests_for_me`. A wake-up note: `WakeUpViewModel.markUp` → `SunriseSharing.shareMorning` (lazy, after the alarm stopped) → `sunrises`; again on opening the app through `SunriseWhenOpened` → `catchUp`. An invite link: `MainActivity` / `IosApp.openLink` → `PendingInvite` → `App.kt` opens `InviteRoute`.
+**Friends**: Friends tab → `FriendsViewModel` → `FriendsRepository.overview(today)` → `SupabaseFriendsRepository` → the functions `friends_this_morning` and `friend_requests_for_me`. A wake-up note: `WakeUpViewModel.markUp` → `SunriseSharing.shareMorning` (lazy, after the alarm stopped) → `sunrises`; again on opening the app through `FriendsWhenOpened` → `catchUp`. An invite link: `MainActivity` / `IosApp.openLink` → `PendingInvite` → `App.kt` opens `InviteRoute`.
+
+**Duel**: Challenge → `DuelCardSource.pick` (the morning planner) → `DuelRepository.send` → the phone's copy (`LocalDuelRepository`, Room table `duels`). The friend: Friends tab / Home → `IncomingDuelViewModel` → `answer` → their phone's copy. The morning: `WakeSessionPlanner.plan(alarm, withDuel)` → `waitingOn(today)` → the duel's cards as silencing cards → `WakeUpViewModel` (`DuelPlayTracker`) → `savePlay` → `DuelSync.afterMorning` → `record_duel_play`. The result: `DuelResultViewModel` → `my_duels` → `DuelScore`.
 
 **Geography data**: Natural Earth GeoJSON → `tools/geo/build_countries.py` → `countries.json` → `BundledGeoAtlasSource` → `GeoAtlas`. Decks: test bench → `GeoAtlas.countries(region)` → `GeoDeckSeeder` (one note per country, neighbours as wrong answers).
 

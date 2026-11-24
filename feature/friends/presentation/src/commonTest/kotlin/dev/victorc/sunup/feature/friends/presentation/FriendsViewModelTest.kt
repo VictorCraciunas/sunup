@@ -34,6 +34,8 @@ class FriendsViewModelTest {
     private val friends = FakeFriends()
     private val account = FakeAccount()
     private val seen = FriendRequestsSeen()
+    private val duels = FakeDuels()
+    private val local = FakeLocalDuels()
     private val clock = object : Clock {
         override fun now(): Instant = Instant.parse("2026-11-23T09:00:00Z")
     }
@@ -49,7 +51,7 @@ class FriendsViewModelTest {
     @AfterTest
     fun tearDown() = Dispatchers.resetMain()
 
-    private fun viewModel() = FriendsViewModel(friends, account, seen, clock, timeZone = { TimeZone.UTC })
+    private fun viewModel() = FriendsViewModel(friends, account, seen, clock, duels = duels, local = local, timeZone = { TimeZone.UTC })
 
     private fun up(person: dev.victorc.sunup.core.domain.friends.Person, at: String, streak: Int) =
         FriendMorning(person, shares = true, upAt = Instant.parse(at), streak = streak)
@@ -205,6 +207,69 @@ class FriendsViewModelTest {
         viewModel.onAction(FriendsAction.OnShown)
         runCurrent()
         assertThat(friends.overviews.size).isEqualTo(1)
+    }
+
+    // Duels (the clock here is 09:00 on 2026-11-23)
+
+    private val today = LocalDate(2026, 11, 23)
+    private val tomorrow = LocalDate(2026, 11, 24)
+
+    @Test
+    fun incomingChallengesShow() = runTest(dispatcher) {
+        list(up(andrei, "2026-11-23T06:41:00Z", 34))
+        duels.list = listOf(aDuel(id = "c1", opponent = andrei, day = tomorrow))
+        val viewModel = viewModel()
+        runCurrent()
+        assertThat(viewModel.state.value.challenges.map { it.text })
+            .containsExactly("Andrei challenges you tomorrow · 3 cards · Spanish")
+        assertThat(seen.waiting.value).isTrue()
+    }
+
+    @Test
+    fun cancellingMyChallengeRemovesItEverywhere() = runTest(dispatcher) {
+        list(up(andrei, "2026-11-23T06:41:00Z", 34))
+        duels.list = listOf(aDuel(id = "m1", opponent = andrei, iChallenged = true, day = tomorrow))
+        local.rows["m1"] = dev.victorc.sunup.core.domain.duel.LocalDuel("m1", tomorrow, "Spanish", "Andrei", true, threeCards())
+        val viewModel = viewModel()
+        runCurrent()
+        assertThat(viewModel.state.value.upcoming?.text).isEqualTo("Waiting for Andrei · tomorrow")
+        assertThat(viewModel.state.value.upcoming?.canCancel).isEqualTo(true)
+
+        duels.list = emptyList()
+        viewModel.onAction(FriendsAction.OnCancelChallenge("m1"))
+        runCurrent()
+        assertThat(duels.calls).containsExactly("cancel m1")
+        assertThat(local.removed).containsExactly("m1")
+        assertThat(viewModel.state.value.upcoming).isEqualTo(null)
+    }
+
+    @Test
+    fun lastDuelLinksToTheResult() = runTest(dispatcher) {
+        list(up(andrei, "2026-11-23T06:41:00Z", 34))
+        val play = dev.victorc.sunup.core.domain.duel.DuelPlay(3, 41_000, null, listOf(true, true, true))
+        duels.list = listOf(
+            aDuel(id = "r1", opponent = andrei, iChallenged = true, day = today, status = dev.victorc.sunup.core.domain.duel.DuelStatus.ACCEPTED, mine = play),
+        )
+        val viewModel = viewModel()
+        runCurrent()
+        assertThat(viewModel.state.value.lastDuel?.text).isEqualTo("vs Andrei")
+        viewModel.events.test {
+            viewModel.onAction(FriendsAction.OnOpenLastDuel)
+            runCurrent()
+            assertThat(awaitItem()).isEqualTo(FriendsEvent.OpenResult("r1"))
+        }
+    }
+
+    @Test
+    fun challengeFromTheMenuOpensTheChallenge() = runTest(dispatcher) {
+        list(up(andrei, "2026-11-23T06:41:00Z", 34))
+        val viewModel = viewModel()
+        runCurrent()
+        viewModel.events.test {
+            viewModel.onAction(FriendsAction.OnChallenge(andrei))
+            runCurrent()
+            assertThat(awaitItem()).isEqualTo(FriendsEvent.OpenChallenge("u2", "Andrei"))
+        }
     }
 
     @Test

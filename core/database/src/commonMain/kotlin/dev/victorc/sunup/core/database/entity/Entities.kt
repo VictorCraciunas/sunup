@@ -84,6 +84,25 @@ data class ReviewLogEntity(
     val deletedAt: Long? = null,
 )
 
+/**
+ * A duel this phone will play (see LocalDuel): its 3 frozen cards as JSON (DuelCardJson), when its
+ * first card was shown, and the play. Read by the morning planner after the alarm started ringing.
+ */
+@Entity(tableName = "duels", indices = [Index("epochDay")])
+data class DuelEntity(
+    @PrimaryKey val id: String,
+    val epochDay: Long,
+    val deckName: String,
+    val opponentName: String,
+    val iChallenged: Boolean,
+    val cardsJson: String,
+    val startedAt: Long?,
+    val playJson: String?,
+    val playSent: Boolean,
+    val updatedAt: Long,
+    val deletedAt: Long? = null,
+)
+
 /** One morning (see WakeSession). Never on the ring path: written by the morning screen. */
 @Entity(tableName = "wake_sessions", indices = [Index("epochDay")])
 data class WakeSessionEntity(

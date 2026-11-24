@@ -56,9 +56,12 @@ import dev.victorc.sunup.feature.decks.presentation.GamePickerScreen
 import dev.victorc.sunup.feature.decks.presentation.ImportRoot
 import dev.victorc.sunup.feature.decks.presentation.NewDeckRoot
 import dev.victorc.sunup.feature.friends.presentation.AddFriendRoot
+import dev.victorc.sunup.feature.friends.presentation.ChallengeRoot
+import dev.victorc.sunup.feature.friends.presentation.DuelResultRoot
+import dev.victorc.sunup.feature.friends.presentation.FriendsWhenOpened
+import dev.victorc.sunup.feature.friends.presentation.IncomingDuelRoot
 import dev.victorc.sunup.feature.friends.presentation.FriendsRoot
 import dev.victorc.sunup.feature.friends.presentation.InviteRoot
-import dev.victorc.sunup.feature.friends.presentation.SunriseWhenOpened
 import dev.victorc.sunup.feature.friends.presentation.rememberFriendsDot
 import dev.victorc.sunup.feature.onboarding.presentation.OnboardingRoute
 import dev.victorc.sunup.feature.onboarding.presentation.RestoreRoute
@@ -136,6 +139,16 @@ private data object AddFriendRoute
 @Serializable
 private data class InviteRoute(val code: String)
 
+/** Challenge a friend for tomorrow; [deckName]: Rematch's deck. */
+@Serializable
+private data class ChallengeRoute(val friendId: String, val name: String, val deckName: String? = null)
+
+@Serializable
+private data class IncomingDuelRoute(val duelId: String)
+
+@Serializable
+private data class DuelResultRoute(val duelId: String)
+
 /**
  * Root of the app: onboarding the first time, then the four tabs (Alarm, Decks, Progress,
  * Friends), their inner screens, and (Android debug) the test bench.
@@ -166,8 +179,9 @@ fun App(
 private fun SunupRoot(start: Any, testBench: (@Composable () -> Unit)?, onPreviewMorning: ((String) -> Unit)?) {
     // Signed in: what changed is sent to the account when the app is opened and when it is left.
     BackupWhenOpenedOrLeft()
-    // This morning's wake-up note, if it didn't go out when the morning ended.
-    SunriseWhenOpened()
+    // This morning's wake-up note and duel play, if they didn't go out when the morning ended;
+    // accepted duels come onto the phone.
+    FriendsWhenOpened()
     val friendsDot = rememberFriendsDot()
 
     val navController = rememberNavController()
@@ -264,6 +278,9 @@ private fun SunupNavHost(
                 onOpenDecks = { navController.switchTab(DeckListRoute) },
                 onPreview = onPreviewMorning,
                 onOpenAccount = { account -> navController.from(entry) { openAccount(account) } },
+                onOpenDuel = { duelId, incoming ->
+                    navController.from(entry) { navigate(if (incoming) IncomingDuelRoute(duelId) else DuelResultRoute(duelId)) }
+                },
             )
         }
 
@@ -338,6 +355,35 @@ private fun SunupNavHost(
             FriendsRoot(
                 onAddFriend = { navController.from(entry) { navigate(AddFriendRoute) } },
                 onOpenAccount = { account -> navController.from(entry) { openAccount(account) } },
+                onOpenIncoming = { duelId -> navController.from(entry) { navigate(IncomingDuelRoute(duelId)) } },
+                onOpenChallenge = { friendId, name -> navController.from(entry) { navigate(ChallengeRoute(friendId, name)) } },
+                onOpenResult = { duelId -> navController.from(entry) { navigate(DuelResultRoute(duelId)) } },
+            )
+        }
+        composable<ChallengeRoute> { entry ->
+            val route = entry.toRoute<ChallengeRoute>()
+            ChallengeRoot(
+                friendId = route.friendId,
+                friendName = route.name,
+                deckName = route.deckName,
+                onClose = { navController.from(entry) { popBackStack() } },
+            )
+        }
+        composable<IncomingDuelRoute> { entry ->
+            val route = entry.toRoute<IncomingDuelRoute>()
+            IncomingDuelRoot(duelId = route.duelId, onClose = { navController.from(entry) { popBackStack() } })
+        }
+        composable<DuelResultRoute> { entry ->
+            val route = entry.toRoute<DuelResultRoute>()
+            DuelResultRoot(
+                duelId = route.duelId,
+                // Rematch replaces the result: Back from the challenge goes where the result came from.
+                onRematch = { friendId, name, deckName ->
+                    navController.from(entry) {
+                        navigate(ChallengeRoute(friendId, name, deckName)) { popUpTo<DuelResultRoute> { inclusive = true } }
+                    }
+                },
+                onClose = { navController.from(entry) { popBackStack() } },
             )
         }
         composable<AddFriendRoute> { entry ->

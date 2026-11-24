@@ -244,7 +244,11 @@ private fun RingingMessage(state: WakeUpState, motion: InfiniteTransition, still
         verticalArrangement = Arrangement.spacedBy(spacing.md),
     ) {
         Text(
-            if (cards == 1) "Good morning! 1 quick card and the day is yours." else "Good morning! $cards quick cards and the day is yours.",
+            when {
+                state.duelWith != null -> "Good morning! Morning duel vs ${state.duelWith}: $cards cards and the day is yours."
+                cards == 1 -> "Good morning! 1 quick card and the day is yours."
+                else -> "Good morning! $cards quick cards and the day is yours."
+            },
             style = SunupTheme.typography.headline,
             color = colors.onNight,
             textAlign = TextAlign.Center,

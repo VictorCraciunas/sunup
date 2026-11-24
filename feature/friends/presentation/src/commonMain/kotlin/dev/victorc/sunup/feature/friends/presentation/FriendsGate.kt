@@ -10,6 +10,9 @@ import androidx.lifecycle.viewModelScope
 import dev.victorc.sunup.core.domain.Result
 import dev.victorc.sunup.core.domain.account.AccountRepository
 import dev.victorc.sunup.core.domain.account.AccountState
+import dev.victorc.sunup.core.domain.duel.DuelRepository
+import dev.victorc.sunup.core.domain.duel.DuelStatus
+import dev.victorc.sunup.core.domain.duel.DuelSync
 import dev.victorc.sunup.core.domain.friends.FriendsRepository
 import dev.victorc.sunup.core.domain.friends.SunriseSharing
 import kotlin.time.Clock
@@ -18,6 +21,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -26,8 +30,8 @@ import kotlinx.datetime.toLocalDateTime
 import org.koin.compose.viewmodel.koinViewModel
 
 /**
- * Shared between the friends screens: whether someone is waiting for an answer to their friend
- * request (the Friends tab's dot), and a count that goes up when Add a friend or an invite sent
+ * Shared between the friends screens: whether someone is waiting for an answer (a friend request
+ * or a challenge: the Friends tab's dot), and a count that goes up when Add a friend or an invite sent
  * a request, so the Friends tab reads again.
  */
 class FriendRequestsSeen {
@@ -47,18 +51,22 @@ class FriendRequestsSeen {
     }
 }
 
-internal class SunriseGateViewModel(private val sharing: SunriseSharing) : ViewModel() {
-    fun catchUp() = sharing.catchUp()
+internal class FriendsGateViewModel(private val sharing: SunriseSharing, private val duels: DuelSync) : ViewModel() {
+    fun opened() {
+        sharing.catchUp()
+        duels.whenOpened()
+    }
 }
 
 /**
- * Sends this morning's wake-up note when the app comes to the front, in case it didn't go out
- * when the morning ended (phone locked, no internet). Placed once, at the root of the app.
+ * When the app comes to the front: sends this morning's wake-up note and a duel's play if they
+ * didn't go out when the morning ended (phone locked, no internet), and brings accepted duels
+ * for today and tomorrow onto the phone. Placed once, at the root of the app.
  */
 @Composable
-fun SunriseWhenOpened() {
-    val viewModel = koinViewModel<SunriseGateViewModel>()
-    LifecycleEventEffect(Lifecycle.Event.ON_START) { viewModel.catchUp() }
+fun FriendsWhenOpened() {
+    val viewModel = koinViewModel<FriendsGateViewModel>()
+    LifecycleEventEffect(Lifecycle.Event.ON_START) { viewModel.opened() }
 }
 
 internal class FriendsDotViewModel(
@@ -66,6 +74,7 @@ internal class FriendsDotViewModel(
     private val account: AccountRepository,
     private val seen: FriendRequestsSeen,
     private val clock: Clock,
+    private val duels: DuelRepository,
     private val timeZone: () -> TimeZone,
 ) : ViewModel() {
     val dot: StateFlow<Boolean> = seen.waiting
@@ -79,6 +88,10 @@ internal class FriendsDotViewModel(
                 if (signedIn) check() else seen.update(false)
             }
         }
+        // Something was answered on another screen (Home's challenge card, say): look again.
+        viewModelScope.launch {
+            seen.changes.drop(1).collect { check() }
+        }
     }
 
     fun check() {
@@ -86,7 +99,10 @@ internal class FriendsDotViewModel(
         job = viewModelScope.launch {
             val today = clock.now().toLocalDateTime(timeZone()).date
             val result = friends.overview(today)
-            if (result is Result.Success) seen.update(result.data.requests.any { it.incoming })
+            if (result !is Result.Success) return@launch
+            val challenges = (duels.duels(today) as? Result.Success)?.data.orEmpty()
+                .any { !it.iChallenged && it.status == DuelStatus.WAITING && it.day >= today }
+            seen.update(result.data.requests.any { it.incoming } || challenges)
         }
     }
 }

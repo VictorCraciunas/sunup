@@ -4,6 +4,8 @@ import dev.victorc.sunup.core.domain.account.AccountRepository
 import dev.victorc.sunup.core.domain.backup.BackupPause
 import dev.victorc.sunup.core.domain.backup.BackupRepository
 import dev.victorc.sunup.core.domain.backup.RestoreRepository
+import dev.victorc.sunup.core.domain.duel.DuelRepository
+import dev.victorc.sunup.core.domain.duel.DuelSync
 import dev.victorc.sunup.core.domain.friends.DeviceUnlocked
 import dev.victorc.sunup.core.domain.friends.FriendsRepository
 import dev.victorc.sunup.core.domain.friends.SunriseSharing
@@ -16,6 +18,9 @@ import dev.victorc.sunup.core.sync.backup.SupabaseBackupServer
 import dev.victorc.sunup.core.sync.backup.SupabaseRestoreRepository
 import dev.victorc.sunup.core.sync.backup.UnavailableBackupRepository
 import dev.victorc.sunup.core.sync.backup.UnavailableRestoreRepository
+import dev.victorc.sunup.core.sync.duel.SupabaseDuelRepository
+import dev.victorc.sunup.core.sync.duel.SupabaseDuelSync
+import dev.victorc.sunup.core.sync.duel.UnavailableDuelRepository
 import dev.victorc.sunup.core.sync.friends.SupabaseFriendsRepository
 import dev.victorc.sunup.core.sync.friends.SupabaseSunriseServer
 import dev.victorc.sunup.core.sync.friends.SupabaseSunriseSharing
@@ -74,6 +79,23 @@ val syncModule = module {
             account = lazy { get() },
             sessions = lazy { get() },
             unlocked = unlocked,
+            scope = onlineScope(),
+            clock = get(),
+        )
+    }
+    single<DuelRepository> {
+        val client = get<SupabaseHolder>().client
+        if (client == null) UnavailableDuelRepository() else SupabaseDuelRepository(client)
+    }
+    // Duels between the phone and the server: like the wake-up note, nothing is resolved until
+    // the phone was unlocked. Needs LocalDuelRepository (dataModule).
+    single<DuelSync> {
+        SupabaseDuelSync(
+            server = lazy { get() },
+            account = lazy { get() },
+            local = lazy { get() },
+            alarms = lazy { get() },
+            unlocked = getOrNull<DeviceUnlocked>() ?: DeviceUnlocked { true },
             scope = onlineScope(),
             clock = get(),
         )
