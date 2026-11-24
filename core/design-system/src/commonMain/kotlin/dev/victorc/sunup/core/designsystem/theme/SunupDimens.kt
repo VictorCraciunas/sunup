@@ -44,6 +44,12 @@ data class SunupSizes(
     val pipBadge: Dp = 44.dp,
     /** Pip as the main picture of a screen, e.g. an empty list. */
     val pipHero: Dp = 140.dp,
+    /** A picture with sky behind Pip (onboarding's welcome and rise time). */
+    val skyScene: Dp = 260.dp,
+    /** The round press-and-hold button (onboarding's promise). */
+    val holdButton: Dp = 128.dp,
+    /** How far a drifting cloud moves. */
+    val cloudDrift: Dp = 14.dp,
     /** Geography map: circle drawn around countries too small to tap. */
     val mapSmallCountry: Dp = 9.dp,
     /** Geography map: a tap this close to a small country's circle counts for it. */

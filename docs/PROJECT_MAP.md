@@ -343,12 +343,13 @@ Saving goes through `AlarmService` in `core:alarm`.
 |---|---|
 | `presentation/OnboardingNavigation.kt` | `OnboardingRoute` and `onboardingGraph()`: Welcome → Goal → Time → Promise → Permissions → Mode, one shared ViewModel on the graph's back stack entry; `RestoreRoute` / `restoreScreen()` and `continueOnboarding()` for restore (App.kt joins them with sign-in) |
 | `presentation/OnboardingViewModel.kt` | `LearnGoal`, State / Actions / Events for the whole flow; the test alarm; finishing (adds the map pack, saves the first alarm with `AlarmService`, sets the onboarding flag) |
-| `presentation/OnboardingScreens.kt` | The six screens (mockups 1–4, C1, C2); Welcome has "I already have an account" (M7) |
+| `presentation/OnboardingScreens.kt` | The seven screens (mockups 1–4, C1, C2, with the motion of row Q, and All set, Q6); Welcome has "I already have an account" (M7) |
+| `presentation/OnboardingMotion.kt` | `TypingBubble` (text types itself in), `SkyScene` (sky colour, stars, drifting clouds, a hill Pip rises from behind), `HoldButton` (press and hold, a ring fills) |
 | `presentation/RestoreViewModel.kt` / `RestoreScreens.kt` | Restore (mockups L2, L3): find, restore, the permission checklist, alarms set again through `AlarmService`, Start fresh; `MapRebuilder` |
-| `presentation/OnboardingParts.kt` | `OnboardingFrame` (back + progress bar, scrolling body, buttons at the bottom), Pip with a speech bubble, choice cards, ticks, pills |
+| `presentation/OnboardingParts.kt` | `OnboardingFrame` (back + progress bar, scrolling body, buttons at the bottom), the animated Pip with a speech bubble, the progress bar (also the permissions meter), choice cards, ticks, pills |
 | `presentation/PhonePermissions.kt` (+ `androidMain` / `iosMain`) | `rememberPhonePermissions()`: which permissions this phone needs, which are allowed, and how to ask (prompts and Settings screens on Android; nothing yet on iOS) |
 | `presentation/OnboardingGate.kt` | `rememberOnboardingDone()`, which `App.kt` uses to pick the first screen |
-| `presentation/OnboardingText.kt` | Day names, goal and mode texts, "Your morning" steps |
+| `presentation/OnboardingText.kt` | Day names, goal and mode texts, what Pip says to each goal, the rise-time sky's stages, "Your morning" steps |
 | `presentation/OnboardingModule.kt` | Koin `onboardingModule` |
 
 ## `feature:progress`: the Progress tab

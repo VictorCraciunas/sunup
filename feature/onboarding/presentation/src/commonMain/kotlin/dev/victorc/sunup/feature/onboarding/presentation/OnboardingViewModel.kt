@@ -70,9 +70,15 @@ sealed interface OnboardingAction {
     data class OnPickMode(val mode: WakeMode) : OnboardingAction
     data object OnFinish : OnboardingAction
     data object OnDismissProblem : OnboardingAction
+
+    /** "Go to Home" (or "Make my first cards") on the All set screen. */
+    data object OnDone : OnboardingAction
 }
 
 sealed interface OnboardingEvent {
+    /** The first alarm is saved and onboarding remembered as done: show the All set screen. */
+    data object Saved : OnboardingEvent
+
     /** Onboarding is over. [openDecks]: the user wants to make their own cards first. */
     data class Finished(val openDecks: Boolean) : OnboardingEvent
 }
@@ -115,6 +121,9 @@ class OnboardingViewModel(
             is OnboardingAction.OnPickMode -> _state.update { it.copy(mode = action.mode) }
             OnboardingAction.OnFinish -> finish()
             OnboardingAction.OnDismissProblem -> _state.update { it.copy(problem = null) }
+            OnboardingAction.OnDone -> viewModelScope.launch {
+                _events.send(OnboardingEvent.Finished(openDecks = _state.value.goal == LearnGoal.OWN_CARDS))
+            }
         }
     }
 
@@ -167,7 +176,8 @@ class OnboardingViewModel(
             }
             // If this fails, onboarding shows again next time. The alarm is already set.
             settings.setOnboardingDone()
-            _events.send(OnboardingEvent.Finished(openDecks = current.goal == LearnGoal.OWN_CARDS))
+            // `finishing` stays true: the alarm is saved, so its button stays off.
+            _events.send(OnboardingEvent.Saved)
         }
     }
 

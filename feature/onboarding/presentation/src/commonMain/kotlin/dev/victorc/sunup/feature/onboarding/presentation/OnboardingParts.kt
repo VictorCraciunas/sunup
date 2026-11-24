@@ -41,11 +41,12 @@ import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
-import dev.victorc.sunup.core.designsystem.components.Pip
 import dev.victorc.sunup.core.designsystem.components.PipMood
 import dev.victorc.sunup.core.designsystem.components.SunupBackButton
 import dev.victorc.sunup.core.designsystem.components.SunupRaised
-import dev.victorc.sunup.core.designsystem.motion.bob
+import dev.victorc.sunup.core.designsystem.components.pip.AnimatedPip
+import dev.victorc.sunup.core.designsystem.components.pip.PipState
+import dev.victorc.sunup.core.designsystem.components.pip.rememberPipState
 import dev.victorc.sunup.core.designsystem.motion.reduceMotion
 import dev.victorc.sunup.core.designsystem.motion.wobbleWhenOn
 import dev.victorc.sunup.core.designsystem.theme.SunupTheme
@@ -104,8 +105,9 @@ internal fun OnboardingFrame(
     }
 }
 
+/** A rounded bar that fills with a spring: the header's progress, the permissions meter. */
 @Composable
-private fun ProgressBar(progress: Float, modifier: Modifier) {
+internal fun ProgressBar(progress: Float, modifier: Modifier, fill: Color = SunupTheme.colors.sun) {
     val colors = SunupTheme.colors
     val still = reduceMotion()
     val shown by animateFloatAsState(
@@ -125,16 +127,24 @@ private fun ProgressBar(progress: Float, modifier: Modifier) {
                 .fillMaxHeight()
                 .fillMaxWidth(shown.coerceIn(0f, 1f))
                 .clip(SunupTheme.shapes.pill)
-                .background(colors.sun),
+                .background(fill),
         )
     }
 }
 
-/** Pip floating beside a speech bubble, like the mockups' "What should we wake up with?". */
+/**
+ * The animated Pip beside a speech bubble, like the mockups' "What should we wake up with?".
+ * Pass [state] to make him react (a cheer when something is picked).
+ */
 @Composable
-internal fun PipSays(text: String, mood: PipMood = PipMood.AWAKE, size: Dp = SunupTheme.sizes.pipHero / 1.6f) {
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(SunupTheme.spacing.md)) {
-        Pip(mood = mood, size = size, modifier = Modifier.bob())
+internal fun PipSays(
+    text: String,
+    mood: PipMood = PipMood.AWAKE,
+    size: Dp = SunupTheme.sizes.pipHero / 1.4f,
+    state: PipState = rememberPipState(mood),
+) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(SunupTheme.spacing.sm)) {
+        AnimatedPip(mood = mood, state = state, size = size)
         Bubble(text, Modifier.weight(1f, fill = false))
     }
 }
