@@ -1,9 +1,10 @@
 package dev.victorc.sunup.feature.onboarding.presentation
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -19,6 +20,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
@@ -26,12 +28,15 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -50,6 +55,11 @@ import dev.victorc.sunup.core.designsystem.components.pip.rememberPipState
 import dev.victorc.sunup.core.designsystem.motion.reduceMotion
 import dev.victorc.sunup.core.designsystem.motion.wobbleWhenOn
 import dev.victorc.sunup.core.designsystem.theme.SunupTheme
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.sin
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 /**
  * One first-run screen: back arrow and progress bar on top, scrolling [content], and the
@@ -78,7 +88,12 @@ internal fun OnboardingFrame(
         if (progress != null) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(spacing.md)) {
                 SunupBackButton(onBack)
-                ProgressBar(progress, Modifier.weight(1f))
+                ProgressBar(
+                    progress = progress,
+                    modifier = Modifier.weight(1f),
+                    from = (progress - 1f / ONBOARDING_STEPS).coerceAtLeast(0f),
+                    sparkle = true,
+                )
             }
         }
         BoxWithConstraints(
@@ -105,31 +120,115 @@ internal fun OnboardingFrame(
     }
 }
 
-/** A rounded bar that fills with a spring: the header's progress, the permissions meter. */
+/** How many steps have a progress bar (the welcome and all set screens don't). */
+internal const val ONBOARDING_STEPS = 5f
+
+/**
+ * A rounded bar that fills with a spring, with a soft shine along the top of the fill: the
+ * header's progress and the permissions meter.
+ *
+ * As in mockup Q2, the header's bar grows from [from] when the screen opens (the last step's
+ * length, so it reads as moving on) with a bouncy overshoot, and with [sparkle] a small star
+ * pops and spins at the end of the fill as it lands. With reduced motion the bar is simply there.
+ */
 @Composable
-internal fun ProgressBar(progress: Float, modifier: Modifier, fill: Color = SunupTheme.colors.sun) {
+internal fun ProgressBar(
+    progress: Float,
+    modifier: Modifier,
+    fill: Color = SunupTheme.colors.sun,
+    from: Float = progress,
+    sparkle: Boolean = false,
+) {
     val colors = SunupTheme.colors
+    val spacing = SunupTheme.spacing
     val still = reduceMotion()
-    val shown by animateFloatAsState(
-        targetValue = progress,
-        animationSpec = if (still) snap() else spring(dampingRatio = 0.6f, stiffness = Spring.StiffnessLow),
-        label = "progress",
-    )
-    Box(
+    val shown = remember { Animatable(if (still) progress else from) }
+    val pop = remember { Animatable(0f) }
+    LaunchedEffect(progress, still) {
+        if (still) {
+            shown.snapTo(progress)
+            return@LaunchedEffect
+        }
+        val growing = shown.value < progress
+        if (growing) delay(BAR_DELAY_MILLIS)
+        launch {
+            if (sparkle && growing) {
+                delay(SPARKLE_DELAY_MILLIS)
+                pop.snapTo(0f)
+                pop.animateTo(1f, tween(SPARKLE_MILLIS, easing = LinearOutSlowInEasing))
+            }
+        }
+        shown.animateTo(progress, spring(dampingRatio = 0.5f, stiffness = Spring.StiffnessLow))
+    }
+
+    val starSize = spacing.xl
+    BoxWithConstraints(
         modifier = modifier
-            .height(SunupTheme.spacing.lg)
-            .clip(SunupTheme.shapes.pill)
-            .background(colors.track)
+            .height(spacing.lg)
             .semantics { progressBarRangeInfo = ProgressBarRangeInfo(progress, 0f..1f) },
     ) {
+        val width = maxWidth
         Box(
             Modifier
-                .fillMaxHeight()
-                .fillMaxWidth(shown.coerceIn(0f, 1f))
+                .fillMaxSize()
                 .clip(SunupTheme.shapes.pill)
-                .background(fill),
-        )
+                .background(colors.track),
+        ) {
+            Box(
+                Modifier
+                    .fillMaxHeight()
+                    .fillMaxWidth(shown.value.coerceIn(0f, 1f))
+                    .clip(SunupTheme.shapes.pill)
+                    .background(fill),
+            ) {
+                // The shine: a lighter line along the top of the fill.
+                Box(
+                    Modifier
+                        .padding(start = spacing.sm, end = spacing.sm, top = spacing.xs * 0.75f)
+                        .fillMaxWidth()
+                        .height(spacing.xs)
+                        .clip(SunupTheme.shapes.pill)
+                        .background(colors.surface.copy(alpha = 0.45f)),
+                )
+            }
+        }
+        if (sparkle && pop.value > 0f && pop.value < 1f) {
+            val p = pop.value
+            Canvas(
+                Modifier
+                    .size(starSize)
+                    .offset(x = width * shown.value.coerceIn(0f, 1f) - starSize / 2, y = -starSize / 3)
+                    .graphicsLayer {
+                        val grow = if (p < 0.4f) p / 0.4f * 1.2f else 1.2f - (p - 0.4f) / 0.6f * 0.6f
+                        scaleX = grow
+                        scaleY = grow
+                        rotationZ = 90f * p
+                        alpha = if (p < 0.4f) p / 0.4f else 1f - (p - 0.4f) / 0.6f
+                    },
+            ) {
+                drawPath(fourPointStar(size.minDimension / 2f, center), colors.pipSparkle)
+            }
+        }
     }
+}
+
+/** Mockup Q2's timing: the bar starts after a beat; the sparkle pops as it lands. */
+private const val BAR_DELAY_MILLIS = 200L
+private const val SPARKLE_DELAY_MILLIS = 600L
+private const val SPARKLE_MILLIS = 800
+
+/** A four-point sparkle, inner points at 35%, like Pip's sparkles. */
+private fun fourPointStar(radius: Float, center: Offset): Path {
+    val path = Path()
+    for (i in 0 until 8) {
+        val angle = -PI / 2 + i * PI / 4
+        val r = if (i % 2 == 0) radius else radius * 0.35f
+        val x = center.x + (r * cos(angle)).toFloat()
+        val y = center.y + (r * sin(angle)).toFloat()
+        if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
+    }
+    path.close()
+    return path
 }
 
 /**

@@ -63,7 +63,7 @@ import kotlinx.coroutines.delay
 // TODO(M4): move user-facing text to string resources once localization is set up.
 
 /** How far along each screen is, for the progress bar. */
-private const val STEPS = 5f
+private const val STEPS = ONBOARDING_STEPS
 
 /**
  * Mockup 1 with motion (mockup Q1), and "I already have an account" (mockup M7) for a new phone:
