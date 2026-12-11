@@ -12,6 +12,7 @@ import dev.victorc.sunup.core.domain.backup.BackupSummary
 import dev.victorc.sunup.core.domain.backup.RestoreRepository
 import dev.victorc.sunup.core.domain.learning.GeoRegion
 import dev.victorc.sunup.core.domain.settings.AppSettingsRepository
+import dev.victorc.sunup.core.domain.wakeup.TEST_ALARM_ID
 import dev.victorc.sunup.core.domain.wakeup.WakeAlarm
 import dev.victorc.sunup.core.geo.GeoAtlasSource
 import kotlin.time.Instant
@@ -24,12 +25,24 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.datetime.DayOfWeek
 
+/** Which restore this is. */
+enum class RestoreMode {
+    /** "I already have an account" on the welcome screen: the phone is empty. */
+    NEW_PHONE,
+
+    /**
+     * "Which one do you want to keep?": signed in later, on a phone already set up, to an
+     * account whose backup came from another phone.
+     */
+    REPLACE,
+}
+
 /** Restore's screens, in order (mockups L2 and L3). */
 enum class RestorePhase {
     /** Downloading the backup; with a [RestoreState.problem], it couldn't. */
     FINDING,
 
-    /** "Found your backup", with what it holds. */
+    /** "Found your backup", with what it holds; in [RestoreMode.REPLACE], "Which one do you want to keep?". */
     FOUND,
 
     /** "No backup yet" for this email. */
@@ -51,13 +64,18 @@ enum class RestorePhase {
 data class RestoredAlarmUi(val time: String, val days: String, val on: Boolean, val refused: Boolean = false)
 
 data class RestoreState(
+    val mode: RestoreMode = RestoreMode.NEW_PHONE,
     val phase: RestorePhase = RestorePhase.FINDING,
     val summary: BackupSummary? = null,
+    /** In [RestoreMode.REPLACE]: what this phone holds, beside the backup. */
+    val thisPhone: BackupSummary? = null,
     /** The email signed in with, for "No backup for …". */
     val email: String = "",
     val problem: String? = null,
     /** The "Start fresh?" panel is open. */
     val confirmingFresh: Boolean = false,
+    /** The "Keep this phone's?" panel is open. */
+    val confirmingKeep: Boolean = false,
     val busy: Boolean = false,
     val alarms: List<RestoredAlarmUi> = emptyList(),
 )
@@ -71,6 +89,12 @@ sealed interface RestoreAction {
     data object OnTryAnotherEmail : RestoreAction
     data object OnPermissionsDone : RestoreAction
     data object OnFinish : RestoreAction
+
+    /** "Keep this phone's", "Delete the backup" and its cancel; "Sign out instead". */
+    data object OnKeepThisPhone : RestoreAction
+    data object OnConfirmKeep : RestoreAction
+    data object OnCancelKeep : RestoreAction
+    data object OnSignOut : RestoreAction
 
     /** The phone's own Back. */
     data object OnBack : RestoreAction
@@ -88,14 +112,28 @@ sealed interface RestoreEvent {
 
     /** Back before restoring: signed out, back to the welcome screen. */
     data object Left : RestoreEvent
+
+    /** "Keep this phone's": the backup is cleared (or there was none), and this phone backs up. */
+    data object Kept : RestoreEvent
+
+    /** Left the choice for later: nothing changed, the backup stays paused. */
+    data object Later : RestoreEvent
 }
 
 /**
  * "I already have an account" after sign-in: find the backup, restore it, ask for the phone's
  * permissions, then set the alarms again (through the alarm engine, like any alarm).
  *
+ * In [RestoreMode.REPLACE] ("Which one do you want to keep?"), the phone is already set up:
+ * "Use my backup" replaces its data, sets the backup's alarms and only then removes the phone's
+ * old ones (never a moment with none), with no permission checklist. "Keep this phone's"
+ * clears the backup instead.
+ *
  * @param saveAlarm AlarmService.save: engine first, then the app's copy
  * @param rebuildMap rebuilds a map deck from the map file, by its pack id
+ * @param phoneAlarms the phone's alarms now (REPLACE)
+ * @param deleteAlarm AlarmService.delete: cancels it, then removes it (REPLACE)
+ * @param requestBackup asks for a backup run now, once the choice is made (REPLACE)
  */
 class RestoreViewModel(
     private val restore: RestoreRepository,
@@ -103,9 +141,13 @@ class RestoreViewModel(
     private val settings: AppSettingsRepository,
     private val saveAlarm: suspend (WakeAlarm) -> Result<Instant?, AlarmError>,
     private val rebuildMap: suspend (packId: String) -> Unit,
+    private val mode: RestoreMode = RestoreMode.NEW_PHONE,
+    private val phoneAlarms: suspend () -> List<WakeAlarm> = { emptyList() },
+    private val deleteAlarm: suspend (String) -> Unit = {},
+    private val requestBackup: () -> Unit = {},
 ) : ViewModel() {
 
-    private val _state = MutableStateFlow(RestoreState())
+    private val _state = MutableStateFlow(RestoreState(mode = mode))
     val state: StateFlow<RestoreState> = _state.asStateFlow()
 
     private val _events = Channel<RestoreEvent>(Channel.BUFFERED)
@@ -133,17 +175,31 @@ class RestoreViewModel(
             RestoreAction.OnPermissionsDone -> setAlarms()
             RestoreAction.OnFinish -> viewModelScope.launch { _events.send(RestoreEvent.Finished) }
             RestoreAction.OnBack -> back()
+            RestoreAction.OnKeepThisPhone -> if (!_state.value.busy) _state.update { it.copy(confirmingKeep = true) }
+            RestoreAction.OnConfirmKeep -> keepThisPhone()
+            RestoreAction.OnCancelKeep -> if (!_state.value.busy) _state.update { it.copy(confirmingKeep = false) }
+            RestoreAction.OnSignOut -> if (!_state.value.busy) {
+                viewModelScope.launch {
+                    account.signOut()
+                    _events.send(RestoreEvent.Left)
+                }
+            }
         }
     }
 
     /**
      * The phone's Back. Before restoring: leave, signed out, so "Get started" on the welcome
      * screen can't back this phone up into the account's backup. While restoring or setting
-     * the alarms: nothing (the alarms would be lost). On "Welcome back!": done.
+     * the alarms: nothing (the alarms would be lost). On "Welcome back!": done. In REPLACE,
+     * Back before choosing leaves it for later, still signed in.
      */
     private fun back() {
         when (_state.value.phase) {
-            RestorePhase.FINDING, RestorePhase.FOUND, RestorePhase.NONE -> if (!_state.value.busy) {
+            RestorePhase.FINDING, RestorePhase.FOUND, RestorePhase.NONE -> if (_state.value.busy) {
+                Unit
+            } else if (mode == RestoreMode.REPLACE) {
+                viewModelScope.launch { _events.send(RestoreEvent.Later) }
+            } else {
                 viewModelScope.launch {
                     account.signOut()
                     _events.send(RestoreEvent.Left)
@@ -158,7 +214,24 @@ class RestoreViewModel(
         if (_state.value.busy) return
         _state.update { it.copy(phase = RestorePhase.FINDING, problem = null, busy = true) }
         viewModelScope.launch {
-            when (val found = restore.find()) {
+            val found = restore.find()
+            if (mode == RestoreMode.REPLACE && found is Result.Success) {
+                if (found.data == null) {
+                    // No backup after all (cleared from another phone meanwhile): nothing to choose.
+                    requestBackup()
+                    _events.send(RestoreEvent.Kept)
+                    _state.update { it.copy(busy = false) }
+                    return@launch
+                }
+                // Only for showing: without it, "This phone" shows no numbers.
+                val phone = when (val mine = restore.thisPhone()) {
+                    is Result.Success -> mine.data
+                    is Result.Error -> null
+                }
+                _state.update { it.copy(phase = RestorePhase.FOUND, summary = found.data, thisPhone = phone, busy = false) }
+                return@launch
+            }
+            when (found) {
                 is Result.Success -> _state.update {
                     it.copy(
                         phase = if (found.data == null) RestorePhase.NONE else RestorePhase.FOUND,
@@ -176,10 +249,35 @@ class RestoreViewModel(
         if (_state.value.busy) return
         _state.update { it.copy(phase = RestorePhase.RESTORING, problem = null, busy = true) }
         viewModelScope.launch {
-            when (val restored = restore.restore(rebuildMap)) {
+            val replace = mode == RestoreMode.REPLACE
+            // Read before anything changes: these are the ones to remove once the backup's are set.
+            val before = if (replace) phoneAlarms() else emptyList()
+            when (val restored = restore.restore(rebuildMap, replace = replace)) {
                 is Result.Success -> {
                     alarms = restored.data.sortedBy { it.time }
-                    _state.update { it.copy(phase = RestorePhase.PERMISSIONS, busy = false) }
+                    if (replace) {
+                        // Already set up: no permission checklist.
+                        _state.update { it.copy(phase = RestorePhase.SETTING_ALARMS) }
+                        val shown = setEach()
+                        val backupIds = alarms.map { it.id }.toSet()
+                        val old = before.filter { it.id != TEST_ALARM_ID && it.id !in backupIds }
+                        // The phone's old alarms go only once the backup's ring instead (Rule #1):
+                        // not when one of them couldn't be set, nor when the backup has none on.
+                        val swap = shown.any { it.on } && shown.none { it.refused }
+                        if (swap) old.forEach { deleteAlarm(it.id) }
+                        // Only now is the account this phone's backup. Kept alarms are older than
+                        // the restore: the first backup then sends everything, so they're in it.
+                        restore.adopt(sendAll = !swap && old.isNotEmpty())
+                        requestBackup()
+                        val keptUi = if (swap) emptyList() else old.map { alarm ->
+                            RestoredAlarmUi(time = timeText(alarm), days = restoredDaysText(alarm.repeatDays), on = alarm.enabled)
+                        }
+                        _state.update {
+                            it.copy(phase = RestorePhase.DONE, alarms = (shown + keptUi).sortedBy { ui -> ui.time }, busy = false)
+                        }
+                    } else {
+                        _state.update { it.copy(phase = RestorePhase.PERMISSIONS, busy = false) }
+                    }
                 }
                 // Nothing was written: the same screen, with why and Try again.
                 is Result.Error -> _state.update {
@@ -197,7 +295,14 @@ class RestoreViewModel(
         if (_state.value.busy) return
         _state.update { it.copy(phase = RestorePhase.SETTING_ALARMS, busy = true) }
         viewModelScope.launch {
-            val shown = alarms.map { alarm ->
+            val shown = setEach()
+            // The first run is over: next time the app opens on Home.
+            settings.setOnboardingDone()
+            _state.update { it.copy(phase = RestorePhase.DONE, alarms = shown, busy = false) }
+        }
+    }
+
+    private suspend fun setEach(): List<RestoredAlarmUi> = alarms.map { alarm ->
                 val on = if (alarm.enabled) {
                     val result = saveAlarm(alarm)
                     // NOT_SAVED: the engine has it and it rings; only the app's copy failed.
@@ -215,11 +320,6 @@ class RestoreViewModel(
                     refused = alarm.enabled && !on,
                 )
             }
-            // The first run is over: next time the app opens on Home.
-            settings.setOnboardingDone()
-            _state.update { it.copy(phase = RestorePhase.DONE, alarms = shown, busy = false) }
-        }
-    }
 
     private fun startFresh() {
         val current = _state.value
@@ -248,6 +348,24 @@ class RestoreViewModel(
                 }
                 is Result.Error -> _state.update {
                     it.copy(confirmingFresh = false, busy = false, problem = forgotten.error.restoreMessage())
+                }
+            }
+        }
+    }
+
+    /** "Keep this phone's", confirmed: the backup is cleared, then this phone sends all of its own. */
+    private fun keepThisPhone() {
+        if (_state.value.busy) return
+        _state.update { it.copy(busy = true, problem = null) }
+        viewModelScope.launch {
+            when (val forgotten = restore.forget()) {
+                is Result.Success -> {
+                    _state.update { it.copy(confirmingKeep = false, busy = false) }
+                    requestBackup()
+                    _events.send(RestoreEvent.Kept)
+                }
+                is Result.Error -> _state.update {
+                    it.copy(confirmingKeep = false, busy = false, problem = forgotten.error.restoreMessage())
                 }
             }
         }

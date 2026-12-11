@@ -78,6 +78,20 @@ class YouViewModelTest {
     }
 
     @Test
+    fun choosingOpensTheChoice() = runTest(dispatcher) {
+        backup.state.value = BackupState.ChoicePending
+        val viewModel = viewModel()
+        runCurrent()
+
+        viewModel.events.test {
+            viewModel.onAction(YouAction.OnBackUpNow)
+            runCurrent()
+            assertThat(awaitItem()).isEqualTo(YouEvent.OpenBackupChoice)
+        }
+        assertThat(backup.backUpNows).isEqualTo(0)
+    }
+
+    @Test
     fun showsTheProfile() = runTest(dispatcher) {
         val viewModel = viewModel()
         runCurrent()

@@ -33,6 +33,18 @@ interface BackupMarks {
     suspend fun clear(userId: String)
 }
 
+/**
+ * Which account this phone backs up to. One phone per person: a backup never goes into an
+ * account whose backup came from another phone until the person chose. Kept across sign-out,
+ * so signing back in as the same person asks nothing.
+ */
+interface BackupOwner {
+    /** Null before this phone backed up to any account. */
+    suspend fun get(): String?
+
+    suspend fun set(userId: String)
+}
+
 /** True while an alarm rings or the morning is on screen: no backup starts then. */
 fun interface BackupPause {
     fun isOn(): Boolean

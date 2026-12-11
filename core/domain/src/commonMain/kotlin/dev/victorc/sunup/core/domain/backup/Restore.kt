@@ -24,15 +24,35 @@ interface RestoreRepository {
     /** Downloads the signed-in person's backup and keeps it for [restore]. Null: there is none. */
     suspend fun find(): Result<BackupSummary?, BackupError>
 
+    /** What this phone holds itself, for "Which one do you want to keep?" (the test alarm isn't counted). */
+    suspend fun thisPhone(): Result<BackupSummary, BackupError>
+
     /**
      * Writes what [find] downloaded into the phone, all or nothing, then puts the "You're up!"
      * switches back. Map decks are rebuilt with [rebuildMap] (their countries come with the
-     * app), then get their settings and progress back.
+     * app), then get their settings and progress back. With [replace] ("Use my backup" on a
+     * phone already set up), the phone's own decks, cards, progress, answers and mornings are
+     * deleted in the same go. Afterwards this phone backs up to this account; with [replace],
+     * only once [adopt] says the alarms are swapped too.
      *
      * The alarms aren't set: they're returned, to go through the alarm engine like any alarm.
      */
-    suspend fun restore(rebuildMap: suspend (packId: String) -> Unit): Result<List<WakeAlarm>, BackupError>
+    suspend fun restore(
+        rebuildMap: suspend (packId: String) -> Unit,
+        replace: Boolean = false,
+    ): Result<List<WakeAlarm>, BackupError>
 
-    /** "Start fresh": deletes the person's backup, so this phone's doesn't mix with the old one's. */
+    /**
+     * After "Use my backup", once the backup's alarms are set and the phone's old ones removed:
+     * from now on this phone backs up to this account. Until then (the app stopped half-way)
+     * the backup stays paused and the choice is asked again. [sendAll]: the phone kept some of
+     * its own alarms, so its first backup sends everything, not only what changes from now.
+     */
+    suspend fun adopt(sendAll: Boolean = false)
+
+    /**
+     * "Start fresh" and "Keep this phone's": deletes the person's backup, so this phone's doesn't
+     * mix with the old one's. Afterwards this phone backs up to this account.
+     */
     suspend fun forget(): EmptyResult<BackupError>
 }

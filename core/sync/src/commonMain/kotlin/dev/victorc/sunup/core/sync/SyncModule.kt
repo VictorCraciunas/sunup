@@ -62,6 +62,7 @@ val syncModule = module {
                 pause = getOrNull<BackupPause>() ?: BackupPause { false },
                 clock = get(),
                 settings = get(),
+                owner = get(),
             )
         }
     }
@@ -100,7 +101,8 @@ val syncModule = module {
             clock = get(),
         )
     }
-    // Restore: the first run on a new phone. Needs RestoreWriter (the database module).
+    // Restore: the first run on a new phone, or "Use my backup" after a later sign-in. Needs
+    // RestoreWriter (the database module).
     single<RestoreRepository> {
         val client = get<SupabaseHolder>().client
         if (client == null) {
@@ -113,6 +115,8 @@ val syncModule = module {
                 marks = get(),
                 settings = get(),
                 clock = get(),
+                source = BackupTables(decks = get(), notes = get(), states = get(), log = get(), sessions = get(), alarms = get()),
+                owner = get(),
             )
         }
     }

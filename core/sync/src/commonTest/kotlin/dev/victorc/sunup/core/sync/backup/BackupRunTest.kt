@@ -17,6 +17,7 @@ import dev.victorc.sunup.core.domain.account.Profile
 import dev.victorc.sunup.core.domain.backup.BACKUP_OVERLAP_MILLIS
 import dev.victorc.sunup.core.domain.backup.BackupError
 import dev.victorc.sunup.core.domain.backup.BackupMarks
+import dev.victorc.sunup.core.domain.backup.BackupOwner
 import dev.victorc.sunup.core.domain.backup.BackupPause
 import dev.victorc.sunup.core.domain.backup.BackupState
 import dev.victorc.sunup.core.domain.morning.MorningInfoSettings
@@ -33,6 +34,7 @@ import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
 
 /** The rules of one backup run, with a pretend server and pretend tables. */
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -50,11 +52,116 @@ class BackupRunTest {
         override fun now(): Instant = Instant.fromEpochMilliseconds(nowMillis)
     }
 
+    /** This phone already backs up to Alex's account, unless a test says otherwise. */
+    private val owner = TestOwner("u1")
+
     /** A repository that has already done the run that starting signed in begins. */
     private fun TestScope.repository(): SupabaseBackupRepository {
-        val repository = SupabaseBackupRepository(server, source, backgroundScope, account, marks, BackupPause { paused }, clock, settings)
+        val repository = SupabaseBackupRepository(server, source, backgroundScope, account, marks, BackupPause { paused }, clock, settings, owner)
         runCurrent()
         return repository
+    }
+
+    @Test
+    fun otherPhonesBackupWaitsForTheChoice() = runTest {
+        owner.userId = null
+        server.tablesWithRows = setOf("alarms")
+        source.changes = changes(decks = 2)
+        val repository = repository()
+
+        assertThat(repository.state.value).isEqualTo(BackupState.ChoicePending)
+        assertThat(server.sent).isEmpty()
+        assertThat(owner.userId).isNull()
+        assertThat(marks.get("u1")).isNull()
+    }
+
+    @Test
+    fun newAccountWithNoBackupBecomesOwnerAndSends() = runTest {
+        owner.userId = null
+        source.changes = changes(decks = 2)
+        val repository = repository()
+
+        assertThat(owner.userId).isEqualTo("u1")
+        assertThat(server.sent).containsExactly("decks" to 2, "app_settings" to 1)
+        assertThat(repository.state.value).isEqualTo(BackupState.On(nowMillis))
+    }
+
+    @Test
+    fun markWithoutOwnerIsTakenAsThisPhone() = runTest {
+        // Signed in when this version came: the backup already is this phone's.
+        owner.userId = null
+        marks.set("u1", 5_000_000L)
+        server.tablesWithRows = setOf("decks")
+        val repository = repository()
+
+        assertThat(owner.userId).isEqualTo("u1")
+        assertThat(server.selected).isEmpty()
+        assertThat(repository.state.value).isEqualTo(BackupState.On(nowMillis))
+    }
+
+    @Test
+    fun sameOwnerAfterSignOutRunsWithoutAsking() = runTest {
+        // Signing out forgot the mark, but the phone still backs up to this account.
+        server.tablesWithRows = setOf("decks")
+        source.changes = changes(decks = 1)
+        repository()
+
+        assertThat(server.selected).isEmpty()
+        assertThat(server.sent).containsExactly("decks" to 1, "app_settings" to 1)
+    }
+
+    @Test
+    fun ownerCheckThatFailsSendsNothingAndClaimsNothing() = runTest {
+        owner.userId = null
+        server.failOn = "decks"
+        source.changes = changes(decks = 1)
+        val repository = repository()
+
+        assertThat(repository.state.value).isEqualTo(BackupState.Waiting(null, BackupError.UNKNOWN))
+        assertThat(owner.userId).isNull()
+        assertThat(server.sent).isEmpty()
+    }
+
+    @Test
+    fun anotherAccountOwningThisPhoneStillAsks() = runTest {
+        owner.userId = "u2"
+        server.tablesWithRows = setOf("notes")
+        val repository = repository()
+
+        assertThat(repository.state.value).isEqualTo(BackupState.ChoicePending)
+        assertThat(owner.userId).isEqualTo("u2")
+        assertThat(server.sent).isEmpty()
+    }
+
+    @Test
+    fun pausedStaysPausedWhenALaterCheckCantFinish() = runTest {
+        owner.userId = null
+        server.tablesWithRows = setOf("alarms")
+        val repository = repository()
+
+        // Left in the background: the sign-in isn't ready, then no internet.
+        server.readiness = ServerReady.LATER
+        repository.backUpNow()
+        assertThat(repository.state.value).isEqualTo(BackupState.ChoicePending)
+        server.readiness = ServerReady.NO_INTERNET
+        repository.backUpNow()
+        assertThat(repository.state.value).isEqualTo(BackupState.ChoicePending)
+        assertThat(server.sent).isEmpty()
+    }
+
+    @Test
+    fun onceChosenTheNextRunGoesOn() = runTest {
+        owner.userId = null
+        server.tablesWithRows = setOf("alarms")
+        source.changes = changes(decks = 1)
+        val repository = repository()
+
+        // "Keep this phone's": the account is emptied and this phone becomes its backup.
+        owner.userId = "u1"
+        repository.backUpNow()
+
+        assertThat(server.sent).containsExactly("decks" to 1, "app_settings" to 1)
+        assertThat(repository.state.value).isEqualTo(BackupState.On(nowMillis))
     }
 
     @Test
@@ -321,9 +428,26 @@ private class TestServer : BackupServer {
         deleted += table to ids
     }
 
-    override suspend fun select(table: String, orderBy: List<String>, from: Long, to: Long): JsonArray = JsonArray(emptyList())
+    /** Tables that hold rows in the account (each answers one row). */
+    var tablesWithRows = emptySet<String>()
+
+    /** Tables asked for rows, in order. */
+    val selected = mutableListOf<String>()
+
+    override suspend fun select(table: String, orderBy: List<String>, from: Long, to: Long): JsonArray {
+        if (table == failOn) throw IllegalStateException("the server said no")
+        selected += table
+        return if (table in tablesWithRows && from == 0L) JsonArray(listOf(JsonObject(emptyMap()))) else JsonArray(emptyList())
+    }
 
     override suspend fun deleteAll(table: String, userId: String) = Unit
+}
+
+private class TestOwner(var userId: String?) : BackupOwner {
+    override suspend fun get(): String? = userId
+    override suspend fun set(userId: String) {
+        this.userId = userId
+    }
 }
 
 private class TestSource : BackupSource {

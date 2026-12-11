@@ -1,6 +1,7 @@
 package dev.victorc.sunup.core.data
 
 import dev.victorc.sunup.core.domain.backup.BackupMarks
+import dev.victorc.sunup.core.domain.backup.BackupOwner
 import dev.victorc.sunup.core.domain.duel.LocalDuelRepository
 import dev.victorc.sunup.core.domain.learning.DeckRepository
 import dev.victorc.sunup.core.domain.learning.NoteRepository
@@ -15,6 +16,7 @@ import org.koin.dsl.module
 val dataModule = module {
     single<AppSettingsRepository> { DataStoreAppSettings(store = get()) }
     single<BackupMarks> { DataStoreBackupMarks(store = get()) }
+    single<BackupOwner> { DataStoreBackupOwner(store = get()) }
     single<Clock> { Clock.System }
     single<DeckRepository> { RoomDeckRepository(dao = get(), notes = get(), clock = get()) }
     single<NoteRepository> { RoomNoteRepository(notes = get(), states = get(), clock = get()) }
