@@ -21,9 +21,11 @@ import dev.victorc.sunup.core.domain.account.Privacy
 import dev.victorc.sunup.core.domain.account.Profile
 import dev.victorc.sunup.core.domain.backup.BackupError
 import dev.victorc.sunup.core.domain.backup.BackupMarks
+import dev.victorc.sunup.core.domain.backup.BackupOwner
 import dev.victorc.sunup.core.domain.backup.BackupSummary
 import dev.victorc.sunup.core.domain.morning.MorningInfoSettings
 import dev.victorc.sunup.core.domain.settings.AppSettingsRepository
+import dev.victorc.sunup.core.domain.wakeup.TEST_ALARM_ID
 import kotlin.test.Test
 import kotlin.time.Clock
 import kotlin.time.Instant
@@ -57,7 +59,123 @@ class RestoreRunTest {
         override fun now(): Instant = this@RestoreRunTest.now
     }
 
-    private val repository = SupabaseRestoreRepository(server, target, account, marks, settings, clock, timeZone = { TimeZone.UTC })
+    private val owner = RestoreTestOwner()
+    private val phone = RestoreTestSource()
+
+    private val repository = SupabaseRestoreRepository(
+        server, target, account, marks, settings, clock, source = phone, owner = owner, timeZone = { TimeZone.UTC },
+    )
+
+    @Test
+    fun replaceTellsTheTargetToClearFirst() = runTest {
+        server.put("decks", DeckRow.serializer(), deck("d1"))
+        repository.find()
+
+        repository.restore(rebuildMap = {}, replace = true)
+
+        assertThat(target.replaced).containsExactly(true)
+        assertThat(target.written).containsExactly(listOf(1, 0, 0, 0, 0))
+    }
+
+    @Test
+    fun aNewPhoneRestoreDoesntClear() = runTest {
+        server.put("decks", DeckRow.serializer(), deck("d1"))
+        repository.find()
+
+        repository.restore(rebuildMap = {})
+
+        assertThat(target.replaced).containsExactly(false)
+    }
+
+    @Test
+    fun restoreMakesThisPhoneTheOwner() = runTest {
+        server.put("decks", DeckRow.serializer(), deck("d1"))
+        repository.find()
+
+        repository.restore(rebuildMap = {})
+
+        assertThat(owner.userId).isEqualTo("u1")
+    }
+
+    @Test
+    fun replaceWaitsForTheAlarmsBeforeClaimingTheAccount() = runTest {
+        server.put("decks", DeckRow.serializer(), deck("d1"))
+        repository.find()
+
+        repository.restore(rebuildMap = {}, replace = true)
+
+        // The phone's alarms aren't swapped yet: if the app stops here, the question comes back.
+        assertThat(owner.userId).isNull()
+        assertThat(marks.marks["u1"]).isNull()
+
+        repository.adopt()
+
+        assertThat(owner.userId).isEqualTo("u1")
+        assertThat(marks.marks["u1"]).isEqualTo(now.toEpochMilliseconds())
+    }
+
+    @Test
+    fun adoptSendingAllLeavesNoMark() = runTest {
+        server.put("decks", DeckRow.serializer(), deck("d1"))
+        repository.find()
+        repository.restore(rebuildMap = {}, replace = true)
+
+        // The phone kept alarms older than the restore: the first backup sends everything.
+        repository.adopt(sendAll = true)
+
+        assertThat(owner.userId).isEqualTo("u1")
+        assertThat(marks.marks["u1"]).isNull()
+    }
+
+    @Test
+    fun adoptWithoutAReplaceDoesNothing() = runTest {
+        repository.adopt()
+
+        assertThat(owner.userId).isNull()
+        assertThat(marks.marks["u1"]).isNull()
+    }
+
+    @Test
+    fun forgetMakesThisPhoneTheOwner() = runTest {
+        repository.forget()
+
+        assertThat(owner.userId).isEqualTo("u1")
+    }
+
+    @Test
+    fun failedRestoreLeavesTheOwnerAlone() = runTest {
+        server.put("decks", DeckRow.serializer(), deck("d1"))
+        repository.find()
+        target.fail = true
+
+        val result = repository.restore(rebuildMap = {}, replace = true)
+
+        assertThat(result).isEqualTo(Result.Error(BackupError.UNKNOWN))
+        assertThat(owner.userId).isNull()
+        assertThat(marks.marks["u1"]).isNull()
+    }
+
+    @Test
+    fun failedForgetLeavesTheOwnerAlone() = runTest {
+        server.readiness = ServerReady.NO_INTERNET
+
+        assertThat(repository.forget()).isEqualTo(Result.Error(BackupError.NO_INTERNET))
+        assertThat(owner.userId).isNull()
+    }
+
+    @Test
+    fun thisPhoneCountsTheLocalRowsWithoutTheTestAlarm() = runTest {
+        phone.changes = BackupChanges(
+            decks = listOf(deck("d1"), deck("d2")),
+            notes = List(5) { note("n$it") },
+            states = emptyList(),
+            log = emptyList(),
+            sessions = listOf(morning("w1", daysAgo = 1)),
+            alarms = listOf(alarm("a1"), alarm(TEST_ALARM_ID)),
+        )
+
+        assertThat(repository.thisPhone()).isEqualTo(Result.Success(BackupSummary(decks = 2, cards = 5, alarms = 1, sunrises = 1, streak = 1)))
+    }
 
     @Test
     fun anEmptyAccountHasNoBackup() = runTest {
@@ -231,19 +349,39 @@ private class RestoreTestTarget : RestoreTarget {
     val written = mutableListOf<List<Int>>()
     val putBack = mutableListOf<DeckEntity>()
 
+    /** Whether each write was asked to clear the phone first. */
+    val replaced = mutableListOf<Boolean>()
+    var fail = false
+
     override suspend fun write(
         decks: List<DeckEntity>,
         notes: List<NoteEntity>,
         states: List<ReviewStateEntity>,
         log: List<ReviewLogEntity>,
         sessions: List<WakeSessionEntity>,
+        replace: Boolean,
     ) {
+        if (fail) throw IllegalStateException("the database said no")
+        replaced += replace
         written += listOf(decks.size, notes.size, states.size, log.size, sessions.size)
     }
 
     override suspend fun putBackDecks(decks: List<DeckEntity>) {
         putBack += decks
     }
+}
+
+private class RestoreTestOwner : BackupOwner {
+    var userId: String? = null
+    override suspend fun get(): String? = userId
+    override suspend fun set(userId: String) {
+        this.userId = userId
+    }
+}
+
+private class RestoreTestSource : BackupSource {
+    var changes = BackupChanges(emptyList(), emptyList(), emptyList(), emptyList(), emptyList(), emptyList())
+    override suspend fun changedSince(since: Long): BackupChanges = changes
 }
 
 private class RestoreTestMarks : BackupMarks {

@@ -28,6 +28,13 @@ class BackupTextTest {
     }
 
     @Test
+    fun choicePendingAsksToChoose() {
+        assertThat(backupUi(BackupState.ChoicePending, now, zone)).isEqualTo(
+            BackupUi("Backup is paused", "Choose between your backup and this phone's.", "Choose", BackupTone.WAITING),
+        )
+    }
+
+    @Test
     fun beforeTheFirstBackup() {
         assertThat(backupUi(BackupState.On(null), now, zone)?.detail).isEqualTo("Nothing backed up yet")
     }

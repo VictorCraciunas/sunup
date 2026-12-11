@@ -6,7 +6,8 @@ import androidx.room.Index
 import androidx.room.PrimaryKey
 
 // Every table carries updatedAt and deletedAt (epoch millis) so sync can be added in v1.1
-// without a migration. Rows are never hard-deleted; deletedAt marks them gone.
+// without a migration. deletedAt marks a row gone. The one hard delete: "Use my backup" clears
+// the phone's decks, cards, progress, answers and mornings before writing the backup's.
 
 @Entity(tableName = "decks")
 data class DeckEntity(

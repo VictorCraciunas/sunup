@@ -23,6 +23,12 @@ data class BackupUi(val title: String, val detail: String, val button: String?, 
  */
 internal fun backupUi(state: BackupState, now: Long, zone: TimeZone): BackupUi? = when (state) {
     BackupState.Off -> null
+    BackupState.ChoicePending -> BackupUi(
+        title = "Backup is paused",
+        detail = "Choose between your backup and this phone's.",
+        button = "Choose",
+        tone = BackupTone.WAITING,
+    )
     is BackupState.On -> BackupUi(
         title = "Backup is on",
         detail = state.lastBackupAt?.let { "Last backup: ${lastBackupText(it, now, zone)}" } ?: "Nothing backed up yet",

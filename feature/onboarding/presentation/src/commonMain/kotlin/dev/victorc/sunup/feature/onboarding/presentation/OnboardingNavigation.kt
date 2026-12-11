@@ -43,6 +43,10 @@ private data object AllSetStep
 @Serializable
 data object RestoreRoute
 
+/** "Which one do you want to keep?", after signing in later on a phone already set up. */
+@Serializable
+data object BackupChoiceRoute
+
 /**
  * Welcome → what to learn → rise time → promise → permissions → wake-up mode → all set. Back
  * goes one screen back (on all set it ends onboarding: the alarm is saved). All screens share
@@ -141,6 +145,24 @@ fun NavGraphBuilder.onboardingGraph(
 fun NavGraphBuilder.restoreScreen(onFinished: () -> Unit, onStartFresh: () -> Unit, onSignInAgain: () -> Unit, onLeft: () -> Unit) {
     composable<RestoreRoute> {
         RestoreRoot(onFinished = onFinished, onStartFresh = onStartFresh, onSignInAgain = onSignInAgain, onLeft = onLeft)
+    }
+}
+
+/**
+ * "Which one do you want to keep?" (Restore in [RestoreMode.REPLACE]). [onDone] when it's left
+ * by any way: chosen, signed out, or left for later.
+ */
+fun NavGraphBuilder.backupChoiceScreen(onDone: () -> Unit) {
+    composable<BackupChoiceRoute> {
+        RestoreRoot(
+            mode = RestoreMode.REPLACE,
+            onFinished = onDone,
+            onStartFresh = onDone,
+            onSignInAgain = onDone,
+            onLeft = onDone,
+            onKept = onDone,
+            onLater = onDone,
+        )
     }
 }
 

@@ -11,8 +11,14 @@ import dev.victorc.sunup.core.domain.wakeup.WakeAlarm
 internal class UnavailableRestoreRepository : RestoreRepository {
     override suspend fun find(): Result<BackupSummary?, BackupError> = Result.Error(BackupError.NOT_SIGNED_IN)
 
-    override suspend fun restore(rebuildMap: suspend (packId: String) -> Unit): Result<List<WakeAlarm>, BackupError> =
-        Result.Error(BackupError.NOT_SIGNED_IN)
+    override suspend fun thisPhone(): Result<BackupSummary, BackupError> = Result.Error(BackupError.NOT_SIGNED_IN)
+
+    override suspend fun restore(
+        rebuildMap: suspend (packId: String) -> Unit,
+        replace: Boolean,
+    ): Result<List<WakeAlarm>, BackupError> = Result.Error(BackupError.NOT_SIGNED_IN)
+
+    override suspend fun adopt(sendAll: Boolean) = Unit
 
     override suspend fun forget(): EmptyResult<BackupError> = Result.Error(BackupError.NOT_SIGNED_IN)
 }

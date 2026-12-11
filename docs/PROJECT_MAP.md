@@ -129,9 +129,9 @@ Most build errors here ("Unresolved reference", "Cannot access class … check y
 | `account/Account.kt` | The optional account: `Profile`, `AvatarColor`, `Privacy` / `FindableBy`, `AccountState` (Unavailable, SignedOut, NeedsProfile, SignedIn), `AccountError` |
 | `account/UsernameRules.kt` | `UsernameRules` (clean, the problems a username can have) and `EmailRules` |
 | `account/AccountRepository.kt` | The account interface the screens use; implemented in `core:sync` |
-| `backup/Backup.kt` | `BackupState` (Off, On, Running, Waiting), `BackupError`, `backupWindow` (which rows the next run sends) |
-| `backup/Restore.kt` | `RestoreRepository` (find, restore, forget) and `BackupSummary`, for restore on a new phone |
-| `backup/BackupRepository.kt` | The backup interface the screens use (implemented in `core:sync`); `BackupMarks` (where each person's last backup is remembered), `BackupPause` (an alarm is ringing) |
+| `backup/Backup.kt` | `BackupState` (Off, On, Running, Waiting, ChoicePending: waits for "Which one do you want to keep?"), `BackupError`, `backupWindow` (which rows the next run sends) |
+| `backup/Restore.kt` | `RestoreRepository` (find, thisPhone, restore with or without replacing the phone, adopt, forget) and `BackupSummary`, for restore on a new phone and "Use my backup" |
+| `backup/BackupRepository.kt` | The backup interface the screens use (implemented in `core:sync`); `BackupMarks` (where each person's last backup is remembered), `BackupOwner` (which account this phone backs up to), `BackupPause` (an alarm is ringing) |
 | `friends/Friends.kt` | `Person` (name, username, avatar colour: all Sunup shows of someone), `FriendMorning` (a friend and today's note), `FriendRequest`, `Relation` (NONE, REQUESTED, INCOMING, FRIEND), `FoundPerson`, `FriendsOverview`, `FriendsError` |
 | `friends/FriendsRepository.kt` | The friends interface the screens use (implemented in `core:sync`); `SunriseSharing` (sends the morning's wake-up note); `DeviceUnlocked` (Android: unlocked since it started) |
 | `duel/Duel.kt` | The morning duel: `DuelCard` (a frozen card), `DuelPlay`, `Duel` (from the server, the caller's side), `LocalDuel` (the phone's copy), `DuelStatus`, send / answer outcomes, `DuelOutcome` |
@@ -179,7 +179,7 @@ Nothing on the ring path may touch the network or the database. Alarms and the r
 | File | What's in it |
 |---|---|
 | `commonMain/SunupDatabase.kt` | The Room database and `buildSunupDatabase()` |
-| `commonMain/RestoreWriter.kt` | Restore: writes decks, cards, progress, answers and mornings in one transaction |
+| `commonMain/RestoreWriter.kt` | Restore: writes decks, cards, progress, answers and mornings in one transaction; with `replace`, deletes the phone's own first, in the same transaction |
 | `commonMain/entity/Entities.kt` | Tables: decks, notes, review_states, review_log, alarms, wake_sessions, duels (the duels this phone will play; version 4) (all with `updatedAt` / `deletedAt`) |
 | `commonMain/duel/DuelCardJson.kt` / `DuelMappers.kt` | A duel's frozen cards and play as JSON (the same JSON the server keeps), refusing cards that can't be played; `LocalDuel` ↔ `DuelEntity` |
 | `commonMain/dao/Daos.kt` | All DAOs; each has `changedSince` for the backup |
@@ -199,6 +199,7 @@ Nothing on the ring path may touch the network or the database. Alarms and the r
 | `GeoDeckSeeder.kt` | Builds a geography deck for a region from the map's country list |
 | `DataStoreAppSettings.kt` | `AppSettingsRepository` on a DataStore file (`settings.preferences_pb`); `createSettingsDataStore` |
 | `DataStoreBackupMarks.kt` | `BackupMarks` in the same file: when each person's last backup fully succeeded |
+| `DataStoreBackupOwner.kt` | `BackupOwner` in the same file: which account this phone backs up to, kept across sign-out |
 | `androidMain/SettingsStoreModule.android.kt` | Koin `settingsStoreModule`: the settings file in the app's files folder |
 | `MetNorwayForecast.kt` | Reads MET Norway's Locationforecast JSON into `WeatherToday` (sky now, temperature, when rain starts today) |
 | `androidMain/MetNorwayWeatherSource.kt` | Approximate location (last known, else a quick network fix) → MET Norway over HTTPS |
@@ -247,10 +248,10 @@ The only module that knows Supabase. Never on the ring path: Koin creates it laz
 | `account/AccountErrors.kt` | `accountErrorFor` (Supabase's codes → `AccountError`), `linkError` (why a sign-in link didn't work), `accountState` |
 | `account/UnavailableAccountRepository.kt` | For builds without Supabase keys: no account features, no network |
 | `backup/BackupRows.kt` | One row class per backed-up table (the server's column names), the mappers from the Room rows, `BackupTables` (reads what changed), batches of 500 |
-| `backup/SupabaseRestoreRepository.kt` | Restore: downloads every table page by page (by primary key), `summaryOf`, writes through `RestoreTarget`, rebuilds map decks, sets the backup mark; `forget` for Start fresh (tested in `RestoreRunTest`) |
+| `backup/SupabaseRestoreRepository.kt` | Restore: downloads every table page by page (by primary key), `summaryOf`, writes through `RestoreTarget`, rebuilds map decks, sets the backup mark and owner (after `adopt` when replacing); `thisPhone` counts the phone's own rows; `forget` for Start fresh and Keep this phone's (tested in `RestoreRunTest`) |
 | `backup/RestoreTarget.kt` | Where restore writes (`RoomRestoreTarget` around `RestoreWriter`; a pretend one in tests) |
 | `backup/UnavailableRestoreRepository.kt` | For builds without Supabase keys: nothing to restore |
-| `backup/SupabaseBackupRepository.kt` | The backup's rules: one run at a time, table by table, the mark moves only when everything arrived; follows sign-in and sign-out; stops for a ringing alarm (tested in `BackupRunTest`) |
+| `backup/SupabaseBackupRepository.kt` | The backup's rules: one run at a time, table by table, the mark moves only when everything arrived; follows sign-in and sign-out; stops for a ringing alarm; waits for the choice when the account's backup is another phone's (`BackupOwner`, `ChoicePending`) (tested in `BackupRunTest`) |
 | `backup/BackupServer.kt` | `BackupServer` and its Supabase side: waits until requests can carry the sign-in (`ServerReady`), then upserts, or removes deleted decks, cards and alarms |
 | `backup/UnavailableBackupRepository.kt` | For builds without Supabase keys: no backup |
 | `friends/FriendRows.kt` | The rows the friends functions answer (`PersonRow`, `FriendMorningRow`, `RequestRow`) and `SunriseRow`, with their mapping (unknown colour → Sun, unknown relation → NONE) |
@@ -284,7 +285,7 @@ The only module that knows Supabase. Never on the ring path: Koin creates it laz
 | `presentation/YouViewModel.kt` / `YouScreen.kt` | `YouRoot` (M4): profile, streak and sunrises, the Backup card (K5), sign out, the delete panel (K6). `PrivacyViewModel` / `PrivacyRoot` (M6): who can reach me |
 | `presentation/AccountText.kt` | Error and username-problem texts, avatar colours, `AccountMessage` (a problem) and `AccountNotice` (good news) |
 | `presentation/BackupText.kt` | `backupUi`: the Backup card's texts for each state ("Last backup: 2 minutes ago") |
-| `presentation/BackupGate.kt` | `BackupWhenOpenedOrLeft`: asks for a backup when the app is opened and when it is left (placed in `App.kt`) |
+| `presentation/BackupGate.kt` | `BackupWhenOpenedOrLeft`: asks for a backup when the app is opened and when it is left; `BackupChoiceAfterSignIn` opens the choice after a later sign-in; `rememberBackupChoicePending` for the account button (all placed in `App.kt`) |
 | `presentation/AccountModule.kt` | Koin `accountModule` |
 
 ## `feature:friends`: the Friends tab
@@ -341,11 +342,11 @@ Saving goes through `AlarmService` in `core:alarm`.
 
 | File | What's in it |
 |---|---|
-| `presentation/OnboardingNavigation.kt` | `OnboardingRoute` and `onboardingGraph()`: Welcome → Goal → Time → Promise → Permissions → Mode, one shared ViewModel on the graph's back stack entry; `RestoreRoute` / `restoreScreen()` and `continueOnboarding()` for restore (App.kt joins them with sign-in) |
+| `presentation/OnboardingNavigation.kt` | `OnboardingRoute` and `onboardingGraph()`: Welcome → Goal → Time → Promise → Permissions → Mode, one shared ViewModel on the graph's back stack entry; `RestoreRoute` / `restoreScreen()` and `continueOnboarding()` for restore (App.kt joins them with sign-in); `BackupChoiceRoute` / `backupChoiceScreen()` for "Which one do you want to keep?" |
 | `presentation/OnboardingViewModel.kt` | `LearnGoal`, State / Actions / Events for the whole flow; the test alarm; finishing (adds the map pack, saves the first alarm with `AlarmService`, sets the onboarding flag) |
 | `presentation/OnboardingScreens.kt` | The seven screens (mockups 1–4, C1, C2, with the motion of row Q, and All set, Q6); Welcome has "I already have an account" (M7) |
 | `presentation/OnboardingMotion.kt` | `TypingBubble` (text types itself in), `SkyScene` (sky colour, stars, drifting clouds, a hill Pip rises from behind), `HoldButton` (press and hold, a ring fills) |
-| `presentation/RestoreViewModel.kt` / `RestoreScreens.kt` | Restore (mockups L2, L3): find, restore, the permission checklist, alarms set again through `AlarmService`, Start fresh; `MapRebuilder` |
+| `presentation/RestoreViewModel.kt` / `RestoreScreens.kt` | Restore (mockups L2, L3): find, restore, the permission checklist, alarms set again through `AlarmService`, Start fresh; `MapRebuilder`. `RestoreMode.REPLACE`: "Which one do you want to keep?" after a later sign-in (Use my backup swaps the alarms before `adopt`; Keep this phone's) |
 | `presentation/OnboardingParts.kt` | `OnboardingFrame` (back + progress bar, scrolling body, buttons at the bottom), the animated Pip with a speech bubble, the progress bar (also the permissions meter), choice cards, ticks, pills |
 | `presentation/PhonePermissions.kt` (+ `androidMain` / `iosMain`) | `rememberPhonePermissions()`: which permissions this phone needs, which are allowed, and how to ask (prompts and Settings screens on Android; nothing yet on iOS) |
 | `presentation/OnboardingGate.kt` | `rememberOnboardingDone()`, which `App.kt` uses to pick the first screen |

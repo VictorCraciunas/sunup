@@ -24,7 +24,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.navigation.NavBackStackEntry
 import androidx.navigation.NavDestination.Companion.hasRoute
@@ -41,11 +43,13 @@ import dev.victorc.sunup.core.designsystem.theme.SunupTheme
 import dev.victorc.sunup.core.domain.account.AccountState
 import dev.victorc.sunup.core.domain.friends.PendingInvite
 import dev.victorc.sunup.core.domain.learning.Game
+import dev.victorc.sunup.feature.account.presentation.BackupChoiceAfterSignIn
 import dev.victorc.sunup.feature.account.presentation.BackupWhenOpenedOrLeft
 import dev.victorc.sunup.feature.account.presentation.PrivacyRoot
 import dev.victorc.sunup.feature.account.presentation.ProfileSetupRoot
 import dev.victorc.sunup.feature.account.presentation.SignInRoot
 import dev.victorc.sunup.feature.account.presentation.YouRoot
+import dev.victorc.sunup.feature.account.presentation.rememberBackupChoicePending
 import dev.victorc.sunup.feature.alarms.presentation.AlarmEditorRoot
 import dev.victorc.sunup.feature.alarms.presentation.AlarmListRoot
 import dev.victorc.sunup.feature.alarms.presentation.HomeRoot
@@ -63,8 +67,10 @@ import dev.victorc.sunup.feature.friends.presentation.IncomingDuelRoot
 import dev.victorc.sunup.feature.friends.presentation.FriendsRoot
 import dev.victorc.sunup.feature.friends.presentation.InviteRoot
 import dev.victorc.sunup.feature.friends.presentation.rememberFriendsDot
+import dev.victorc.sunup.feature.onboarding.presentation.BackupChoiceRoute
 import dev.victorc.sunup.feature.onboarding.presentation.OnboardingRoute
 import dev.victorc.sunup.feature.onboarding.presentation.RestoreRoute
+import dev.victorc.sunup.feature.onboarding.presentation.backupChoiceScreen
 import dev.victorc.sunup.feature.onboarding.presentation.continueOnboarding
 import dev.victorc.sunup.feature.onboarding.presentation.onboardingGraph
 import dev.victorc.sunup.feature.onboarding.presentation.rememberOnboardingDone
@@ -186,6 +192,15 @@ private fun SunupRoot(start: Any, testBench: (@Composable () -> Unit)?, onPrevie
 
     val navController = rememberNavController()
 
+    // Signed in later (not on a new phone): if the account's backup came from another phone,
+    // "Which one do you want to keep?" opens once the first backup check says so.
+    var askAfterSignIn by remember { mutableStateOf(false) }
+    BackupChoiceAfterSignIn(
+        watching = askAfterSignIn,
+        onWatched = { askAfterSignIn = false },
+        onChoose = { navController.navigate(BackupChoiceRoute) { launchSingleTop = true } },
+    )
+
     // An invite link opened the app: show that invite over whatever is open.
     val invite by PendingInvite.code.collectAsState()
     LaunchedEffect(invite) {
@@ -209,7 +224,7 @@ private fun SunupRoot(start: Any, testBench: (@Composable () -> Unit)?, onPrevie
                 // The bar takes the system navigation area; screens above it mustn't pad for it again.
                 .then(if (showBar) Modifier.consumeWindowInsets(WindowInsets.navigationBars) else Modifier),
         ) {
-            SunupNavHost(navController, start, testBench, onPreviewMorning)
+            SunupNavHost(navController, start, testBench, onPreviewMorning, onSignedIn = { askAfterSignIn = true })
         }
         if (showBar) {
             SunupNavBar(
@@ -236,7 +251,10 @@ private fun SunupNavHost(
     start: Any,
     testBench: (@Composable () -> Unit)?,
     onPreviewMorning: ((String) -> Unit)?,
+    onSignedIn: () -> Unit,
 ) {
+    // The account button opens the choice while the backup waits for it.
+    val backupChoicePending = rememberBackupChoicePending()
     NavHost(navController = navController, startDestination = start) {
         onboardingGraph(
             navController,
@@ -264,6 +282,8 @@ private fun SunupNavHost(
             onSignInAgain = { navController.navigate(RestoreSignInRoute) { popUpTo<RestoreRoute> { inclusive = true } } },
             onLeft = { navController.popBackStack<RestoreRoute>(inclusive = true) },
         )
+        // Signed in later on a phone already set up: the account's backup or this phone's.
+        backupChoiceScreen(onDone = { navController.popBackStack<BackupChoiceRoute>(inclusive = true) })
 
         composable<HomeRoute>(
             enterTransition = tabEnter,
@@ -277,7 +297,7 @@ private fun SunupNavHost(
                 onOpenDeck = { id -> navController.from(entry) { navigate(DeckRoute(id)) } },
                 onOpenDecks = { navController.switchTab(DeckListRoute) },
                 onPreview = onPreviewMorning,
-                onOpenAccount = { account -> navController.from(entry) { openAccount(account) } },
+                onOpenAccount = { account -> navController.from(entry) { openAccount(account, backupChoicePending()) } },
                 onOpenDuel = { duelId, incoming ->
                     navController.from(entry) { navigate(if (incoming) IncomingDuelRoute(duelId) else DuelResultRoute(duelId)) }
                 },
@@ -290,6 +310,7 @@ private fun SunupNavHost(
                 // from an invite: back to the invite, which then shows the person.
                 onDone = { needsProfile ->
                     navController.from(entry) {
+                        onSignedIn()
                         if (needsProfile) {
                             navigate(ProfileSetupRoute) { popUpTo<AccountRoute> { inclusive = true } }
                         } else if (!popBackStack<InviteRoute>(inclusive = false)) {
@@ -320,6 +341,7 @@ private fun SunupNavHost(
                 onEditProfile = { navController.from(entry) { navigate(ProfileSetupRoute) } },
                 onOpenPrivacy = { navController.from(entry) { navigate(PrivacyRoute) } },
                 onClose = { navController.from(entry) { popBackStack() } },
+                onChooseBackup = { navController.from(entry) { navigate(BackupChoiceRoute) } },
             )
         }
         composable<PrivacyRoute> { entry ->
@@ -354,7 +376,7 @@ private fun SunupNavHost(
         ) { entry ->
             FriendsRoot(
                 onAddFriend = { navController.from(entry) { navigate(AddFriendRoute) } },
-                onOpenAccount = { account -> navController.from(entry) { openAccount(account) } },
+                onOpenAccount = { account -> navController.from(entry) { openAccount(account, backupChoicePending()) } },
                 onOpenIncoming = { duelId -> navController.from(entry) { navigate(IncomingDuelRoute(duelId)) } },
                 onOpenChallenge = { friendId, name -> navController.from(entry) { navigate(ChallengeRoute(friendId, name)) } },
                 onOpenResult = { duelId -> navController.from(entry) { navigate(DuelResultRoute(duelId)) } },
@@ -397,7 +419,7 @@ private fun SunupNavHost(
             InviteRoot(
                 code = route.code,
                 onClose = { navController.from(entry) { popBackStack() } },
-                onOpenAccount = { account -> navController.from(entry) { openAccount(account) } },
+                onOpenAccount = { account -> navController.from(entry) { openAccount(account, backupChoicePending()) } },
             )
         }
 
@@ -488,10 +510,13 @@ private fun NavBackStackEntry.isTab(): Boolean =
         destination.hasRoute<ProgressRoute>() ||
         destination.hasRoute<FriendsRoute>()
 
-/** The account screens, from wherever the account is offered (Home's avatar, Friends, an invite). */
-private fun NavHostController.openAccount(account: AccountState) {
+/**
+ * The account screens, from wherever the account is offered (Home's avatar, Friends, an invite).
+ * While the backup waits for "Which one do you want to keep?" ([choicePending]), that opens.
+ */
+private fun NavHostController.openAccount(account: AccountState, choicePending: Boolean) {
     when (account) {
-        is AccountState.SignedIn -> navigate(YouRoute)
+        is AccountState.SignedIn -> navigate(if (choicePending) BackupChoiceRoute else YouRoute)
         // Signed in, but the profile was never finished.
         is AccountState.NeedsProfile -> navigate(ProfileSetupRoute)
         AccountState.SignedOut -> navigate(AccountRoute)

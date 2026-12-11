@@ -8,11 +8,13 @@ import dev.victorc.sunup.core.domain.account.AccountRepository
 import dev.victorc.sunup.core.domain.account.AccountState
 import dev.victorc.sunup.core.domain.backup.BackupError
 import dev.victorc.sunup.core.domain.backup.BackupMarks
+import dev.victorc.sunup.core.domain.backup.BackupOwner
 import dev.victorc.sunup.core.domain.backup.BackupSummary
 import dev.victorc.sunup.core.domain.backup.RestoreRepository
 import dev.victorc.sunup.core.domain.learning.DeckKind
 import dev.victorc.sunup.core.domain.settings.AppSettingsRepository
 import dev.victorc.sunup.core.domain.wakeup.Streaks
+import dev.victorc.sunup.core.domain.wakeup.TEST_ALARM_ID
 import dev.victorc.sunup.core.domain.wakeup.WakeAlarm
 import dev.victorc.sunup.core.domain.wakeup.WakeOutcome
 import dev.victorc.sunup.core.sync.account.toAccountError
@@ -63,11 +65,16 @@ internal class SupabaseRestoreRepository(
     private val marks: BackupMarks,
     private val settings: AppSettingsRepository,
     private val clock: Clock,
+    private val source: BackupSource,
+    private val owner: BackupOwner,
     private val timeZone: () -> TimeZone = { TimeZone.currentSystemDefault() },
 ) : RestoreRepository {
 
     /** The last [find]'s download, and whose it is. */
     private var found: Pair<String, DownloadedBackup>? = null
+
+    /** "Use my backup" written for this person, at this time, waiting for [adopt]. */
+    private var replaced: Pair<String, Long>? = null
 
     override suspend fun find(): Result<BackupSummary?, BackupError> {
         val userId = signedInUserId() ?: return Result.Error(BackupError.NOT_SIGNED_IN)
@@ -79,7 +86,24 @@ internal class SupabaseRestoreRepository(
         }
     }
 
-    override suspend fun restore(rebuildMap: suspend (packId: String) -> Unit): Result<List<WakeAlarm>, BackupError> {
+    override suspend fun thisPhone(): Result<BackupSummary, BackupError> = attempt {
+        val phone = source.changedSince(0L)
+        val asBackup = DownloadedBackup(
+            decks = phone.decks,
+            notes = phone.notes,
+            states = phone.states,
+            log = phone.log,
+            sessions = phone.sessions,
+            alarms = phone.alarms.filter { it.id != TEST_ALARM_ID },
+            settings = null,
+        )
+        summaryOf(asBackup, clock.now().toLocalDateTime(timeZone()).date)
+    }
+
+    override suspend fun restore(
+        rebuildMap: suspend (packId: String) -> Unit,
+        replace: Boolean,
+    ): Result<List<WakeAlarm>, BackupError> {
         val userId = signedInUserId() ?: return Result.Error(BackupError.NOT_SIGNED_IN)
         val backup = found?.takeIf { it.first == userId }?.second ?: return Result.Error(BackupError.UNKNOWN)
         return attempt {
@@ -90,6 +114,7 @@ internal class SupabaseRestoreRepository(
                 states = backup.states.filter { it.deletedAt == null }.map { it.toEntity() },
                 log = backup.log.filter { it.deletedAt == null }.map { it.toEntity() },
                 sessions = backup.sessions.filter { it.deletedAt == null }.map { it.toEntity() },
+                replace = replace,
             )
 
             // Map decks: the countries come with the app. Rebuilding one keeps the progress just
@@ -113,10 +138,27 @@ internal class SupabaseRestoreRepository(
             }
 
             // Everything here is already in the account: this phone's first backup sends only what changes from now.
-            marks.set(userId, clock.now().toEpochMilliseconds())
+            val restoredAt = clock.now().toEpochMilliseconds()
+            if (replace) {
+                // Not this phone's backup yet: its old alarms are still to be swapped ([adopt]).
+                replaced = userId to restoredAt
+            } else {
+                marks.set(userId, restoredAt)
+                // The account now holds what this phone holds: it's this phone's backup from here on.
+                owner.set(userId)
+            }
             found = null
             backup.alarms.filter { it.deletedAt == null }.map { it.toEntity().toDomain() }
         }
+    }
+
+    override suspend fun adopt(sendAll: Boolean) {
+        val (userId, restoredAt) = replaced ?: return
+        replaced = null
+        if (signedInUserId() != userId) return
+        // No mark: the first backup sends everything, the phone's kept alarms included.
+        if (!sendAll) marks.set(userId, restoredAt)
+        owner.set(userId)
     }
 
     override suspend fun forget(): EmptyResult<BackupError> {
@@ -124,6 +166,8 @@ internal class SupabaseRestoreRepository(
         return attempt {
             ready()
             for (table in TABLES) server.deleteAll(table, userId)
+            // Empty now: this phone's backup goes into it from here on.
+            owner.set(userId)
             found = null
         }
     }

@@ -50,12 +50,13 @@ import org.koin.compose.viewmodel.koinViewModel
 
 /** "You" (mockup M4, without the Friends section, which comes with friends). */
 @Composable
-fun YouRoot(onEditProfile: () -> Unit, onOpenPrivacy: () -> Unit, onClose: () -> Unit) {
+fun YouRoot(onEditProfile: () -> Unit, onOpenPrivacy: () -> Unit, onClose: () -> Unit, onChooseBackup: () -> Unit = {}) {
     val viewModel = koinViewModel<YouViewModel>()
     val state by viewModel.state.collectAsStateWithLifecycle()
     val edit by rememberUpdatedState(onEditProfile)
     val privacy by rememberUpdatedState(onOpenPrivacy)
     val close by rememberUpdatedState(onClose)
+    val chooseBackup by rememberUpdatedState(onChooseBackup)
 
     LaunchedEffect(viewModel) {
         viewModel.events.collect { event ->
@@ -63,6 +64,7 @@ fun YouRoot(onEditProfile: () -> Unit, onOpenPrivacy: () -> Unit, onClose: () ->
                 YouEvent.EditProfile -> edit()
                 YouEvent.OpenPrivacy -> privacy()
                 YouEvent.Close -> close()
+                YouEvent.OpenBackupChoice -> chooseBackup()
             }
         }
     }

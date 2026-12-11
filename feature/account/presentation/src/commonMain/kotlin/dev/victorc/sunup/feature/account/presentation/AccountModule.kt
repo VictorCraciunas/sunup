@@ -9,5 +9,5 @@ val accountModule = module {
     viewModel { ProfileSetupViewModel(account = get()) }
     viewModel { YouViewModel(account = get(), sessions = get(), backup = get(), clock = get()) }
     viewModel { PrivacyViewModel(account = get()) }
-    viewModel { BackupGateViewModel(backup = get()) }
+    viewModel { BackupGateViewModel(backup = get(), account = get()) }
 }

@@ -7,6 +7,7 @@ import dev.victorc.sunup.core.domain.account.AccountRepository
 import dev.victorc.sunup.core.domain.account.AccountState
 import dev.victorc.sunup.core.domain.backup.BackupError
 import dev.victorc.sunup.core.domain.backup.BackupMarks
+import dev.victorc.sunup.core.domain.backup.BackupOwner
 import dev.victorc.sunup.core.domain.backup.BackupPause
 import dev.victorc.sunup.core.domain.backup.BackupRepository
 import dev.victorc.sunup.core.domain.backup.BackupState
@@ -52,6 +53,7 @@ internal class SupabaseBackupRepository(
     private val pause: BackupPause,
     private val clock: Clock,
     private val settings: AppSettingsRepository,
+    private val owner: BackupOwner,
 ) : BackupRepository {
 
     private val _state = MutableStateFlow<BackupState>(BackupState.Off)
@@ -61,6 +63,13 @@ internal class SupabaseBackupRepository(
 
     /** The switches last sent, and for whom: they have no "changed at", so they are compared. */
     private var sentSettings: Pair<String, MorningInfoSettings>? = null
+
+    /**
+     * Who is waiting to choose between their backup and this phone's, found by a run of this
+     * launch. While they are, You keeps saying "Backup is paused", even when a later check
+     * can't finish (no internet, or the app left in the background).
+     */
+    private var choiceFor: String? = null
 
     init {
         scope.launch {
@@ -73,11 +82,12 @@ internal class SupabaseBackupRepository(
                     val before = signedIn
                     signedIn = userId
                     if (userId == null) {
+                        choiceFor = null
                         _state.value = BackupState.Off
                         // Signed out: that person's next sign-in on this phone sends everything again.
                         if (before != null) marks.clear(before)
                     } else {
-                        _state.value = BackupState.On(marks.get(userId))
+                        _state.value = idle(userId, marks.get(userId))
                         // Signed in, or the app started signed in: bring the account up to date.
                         if (!pause.isOn()) run(userId)
                     }
@@ -104,6 +114,8 @@ internal class SupabaseBackupRepository(
             // Not before the first run is finished: on a new phone, sign-in comes before restore,
             // and backing up then would send this phone's defaults over the backup to restore.
             if (!settings.observeOnboardingDone().first()) throw Later()
+            // One phone per person: never into a backup that came from another phone.
+            if (!isThisPhonesBackup(userId, mark)) throw ChoiceNeeded()
             val window = backupWindow(mark, clock.now().toEpochMilliseconds())
             val changes = source.changedSince(window.from)
             val switches = settings.observeMorningInfo().first()
@@ -134,15 +146,21 @@ internal class SupabaseBackupRepository(
             Result.Success(Unit)
         } catch (e: CancellationException) {
             // Stopped from outside: don't leave "Backing up…" behind.
-            show(userId, BackupState.On(mark))
+            show(userId, idle(userId, mark))
             throw e
         } catch (e: Later) {
             // Not a problem to show: the next run sends it.
-            show(userId, BackupState.On(mark))
+            show(userId, idle(userId, mark))
+            Result.Error(BackupError.UNKNOWN)
+        } catch (e: ChoiceNeeded) {
+            // Nothing sent and the mark untouched: "Use my backup" or "Keep this phone's" decides.
+            choiceFor = userId
+            show(userId, BackupState.ChoicePending)
             Result.Error(BackupError.UNKNOWN)
         } catch (e: Exception) {
             val reason = e.toBackupError()
-            show(userId, BackupState.Waiting(mark, reason))
+            // Still waiting for the choice: that's what You keeps saying (the choice screen says why it can't go on).
+            show(userId, if (choiceFor == userId) BackupState.ChoicePending else BackupState.Waiting(mark, reason))
             Result.Error(reason)
         }
     }
@@ -169,6 +187,31 @@ internal class SupabaseBackupRepository(
             ready(userId)
             server.upsert(table, conflict, json.encodeToJsonElement(ListSerializer(serializer), batch).jsonArray)
         }
+    }
+
+    /**
+     * Whether this phone's rows may go into [userId]'s account. Yes when it already backs up
+     * there; when it has a mark for it (signed in before this check existed, or restored here);
+     * and when the account holds no backup at all (a new account), which then becomes this
+     * phone's. No when the account has a backup from another phone.
+     */
+    private suspend fun isThisPhonesBackup(userId: String, mark: Long?): Boolean {
+        if (owner.get() == userId || mark != null || !hasRowsOnServer(userId)) {
+            owner.set(userId)
+            choiceFor = null
+            return true
+        }
+        return false
+    }
+
+    /** What You shows between runs: "Backup is on", or "Backup is paused" while the choice waits. */
+    private fun idle(userId: String, mark: Long?): BackupState =
+        if (choiceFor == userId) BackupState.ChoicePending else BackupState.On(mark)
+
+    /** One row asked for per table, stopping at the first that has any. ("You're up!" switches alone don't count.) */
+    private suspend fun hasRowsOnServer(userId: String): Boolean = BACKUP_TABLES.any { (table, orderBy) ->
+        ready(userId)
+        server.select(table, orderBy, 0, 0).isNotEmpty()
     }
 
     /** Checked before every request: a run can take a while, and things change meanwhile. */
@@ -208,9 +251,22 @@ internal class SupabaseBackupRepository(
     /** The run can't go on right now (an alarm rings, the sign-in isn't ready): the next one will. */
     private class Later : Exception()
 
+    /** The account's backup came from another phone: nothing goes up until the person chose. */
+    private class ChoiceNeeded : Exception()
+
     private companion object {
         // As supabase-kt writes rows: a null is written as null. The row classes have no
         // default values, so no key is ever left out.
         val json = Json
+
+        /** The tables that make a backup, each with its primary key to sort by. */
+        val BACKUP_TABLES = listOf(
+            "decks" to listOf("id"),
+            "notes" to listOf("id"),
+            "review_states" to listOf("note_id", "direction"),
+            "review_log" to listOf("id"),
+            "wake_sessions" to listOf("id"),
+            "alarms" to listOf("id"),
+        )
     }
 }

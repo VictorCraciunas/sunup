@@ -5,6 +5,9 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Text
@@ -33,6 +36,7 @@ import dev.victorc.sunup.core.designsystem.motion.riseIn
 import dev.victorc.sunup.core.designsystem.theme.SunupTheme
 import dev.victorc.sunup.core.domain.backup.BackupSummary
 import org.koin.compose.viewmodel.koinViewModel
+import org.koin.core.parameter.parametersOf
 
 // TODO(M4): move user-facing text to string resources once localization is set up.
 
@@ -40,20 +44,35 @@ import org.koin.compose.viewmodel.koinViewModel
  * "I already have an account", after signing in: the backup found (mockup L2), restoring, the
  * phone's permissions (the first run's own checklist), then "Welcome back!" (L3).
  *
- * @param onLeft Back before restoring: signed out, back to the welcome screen
+ * In [RestoreMode.REPLACE] it is "Which one do you want to keep?" instead: signed in later on a
+ * phone already set up, to an account whose backup came from another phone.
+ *
+ * @param onLeft Back before restoring: signed out, back to the welcome screen ("Sign out instead" in REPLACE)
+ * @param onKept REPLACE: "Keep this phone's" done, or there was no backup after all
+ * @param onLater REPLACE: Back before choosing; nothing changed
  */
 // BackHandler is marked experimental and "use NavigationEventHandler instead"; it is the one
 // that exists on both Android and iOS in this Compose version.
 @Suppress("DEPRECATION")
 @OptIn(ExperimentalComposeUiApi::class)
 @Composable
-fun RestoreRoot(onFinished: () -> Unit, onStartFresh: () -> Unit, onSignInAgain: () -> Unit, onLeft: () -> Unit) {
-    val viewModel = koinViewModel<RestoreViewModel>()
+fun RestoreRoot(
+    onFinished: () -> Unit,
+    onStartFresh: () -> Unit,
+    onSignInAgain: () -> Unit,
+    onLeft: () -> Unit,
+    mode: RestoreMode = RestoreMode.NEW_PHONE,
+    onKept: () -> Unit = {},
+    onLater: () -> Unit = {},
+) {
+    val viewModel = koinViewModel<RestoreViewModel> { parametersOf(mode) }
     val state by viewModel.state.collectAsStateWithLifecycle()
     val finished by rememberUpdatedState(onFinished)
     val fresh by rememberUpdatedState(onStartFresh)
     val signInAgain by rememberUpdatedState(onSignInAgain)
     val left by rememberUpdatedState(onLeft)
+    val kept by rememberUpdatedState(onKept)
+    val later by rememberUpdatedState(onLater)
 
     LaunchedEffect(viewModel) {
         viewModel.events.collect { event ->
@@ -62,6 +81,8 @@ fun RestoreRoot(onFinished: () -> Unit, onStartFresh: () -> Unit, onSignInAgain:
                 RestoreEvent.StartFresh -> fresh()
                 RestoreEvent.SignInAgain -> signInAgain()
                 RestoreEvent.Left -> left()
+                RestoreEvent.Kept -> kept()
+                RestoreEvent.Later -> later()
             }
         }
     }
@@ -88,7 +109,7 @@ fun RestoreRoot(onFinished: () -> Unit, onStartFresh: () -> Unit, onSignInAgain:
 fun RestoreScreen(state: RestoreState, onAction: (RestoreAction) -> Unit) {
     when (state.phase) {
         RestorePhase.FINDING -> Finding(state, onAction)
-        RestorePhase.FOUND -> Found(state, onAction)
+        RestorePhase.FOUND -> if (state.mode == RestoreMode.REPLACE) Choice(state, onAction) else Found(state, onAction)
         RestorePhase.NONE -> NoBackup(state, onAction)
         RestorePhase.RESTORING -> Working("Restoring…", "Bringing back your decks, cards and mornings.")
         // Shown by RestoreRoot.
@@ -97,6 +118,7 @@ fun RestoreScreen(state: RestoreState, onAction: (RestoreAction) -> Unit) {
         RestorePhase.DONE -> WelcomeBack(state, onAction)
     }
     if (state.confirmingFresh) StartFreshSheet(state, onAction)
+    if (state.confirmingKeep) KeepThisPhoneSheet(state, onAction)
 }
 
 @Composable
@@ -112,7 +134,12 @@ private fun Finding(state: RestoreState, onAction: (RestoreAction) -> Unit) {
         centered = true,
         bottom = {
             SunupButton(text = "Try again", onClick = { onAction(RestoreAction.OnTryAgain) }, enabled = !state.busy)
-            SunupTextButton(text = "Start fresh instead", onClick = { onAction(RestoreAction.OnStartFresh) })
+            if (state.mode == RestoreMode.REPLACE) {
+                // Nothing changes: the backup stays paused until the choice is made.
+                SunupTextButton(text = "Sign out instead", onClick = { onAction(RestoreAction.OnSignOut) })
+            } else {
+                SunupTextButton(text = "Start fresh instead", onClick = { onAction(RestoreAction.OnStartFresh) })
+            }
         },
     ) {
         PipSays("I couldn't reach your backup.", mood = PipMood.SLEEPY)
@@ -136,6 +163,65 @@ private fun Found(state: RestoreState, onAction: (RestoreAction) -> Unit) {
         SummaryCard(summary, Modifier.riseIn(1))
         state.problem?.let { Problem(it) }
     }
+}
+
+/**
+ * "Which one do you want to keep?": the account's backup (from another phone) beside this
+ * phone's own, in the look of "Found your backup".
+ */
+@Composable
+private fun Choice(state: RestoreState, onAction: (RestoreAction) -> Unit) {
+    val summary = state.summary ?: return
+    OnboardingFrame(
+        progress = null,
+        onBack = {},
+        bottom = {
+            SunupButton(text = "Use my backup", onClick = { onAction(RestoreAction.OnRestore) }, enabled = !state.busy)
+            SunupButton(
+                text = "Keep this phone's",
+                onClick = { onAction(RestoreAction.OnKeepThisPhone) },
+                style = SunupButtonStyle.Secondary,
+                enabled = !state.busy,
+            )
+            SunupTextButton(text = "Sign out instead", onClick = { onAction(RestoreAction.OnSignOut) })
+        },
+    ) {
+        Title("Which one do you want to keep?", Modifier.riseIn(0))
+        Row(
+            modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min).riseIn(1),
+            horizontalArrangement = Arrangement.spacedBy(SunupTheme.spacing.md),
+        ) {
+            Side("Your backup", summary, Modifier.weight(1f).fillMaxHeight())
+            Side("This phone", state.thisPhone, Modifier.weight(1f).fillMaxHeight())
+        }
+        state.problem?.let { Problem(it) }
+    }
+}
+
+/** One side of the choice. [summary] null: this phone's couldn't be read, so no numbers. */
+@Composable
+private fun Side(title: String, summary: BackupSummary?, modifier: Modifier) {
+    val colors = SunupTheme.colors
+    Column(
+        modifier = modifier
+            .background(colors.surface, SunupTheme.shapes.card)
+            .border(SunupTheme.sizes.border, colors.border, SunupTheme.shapes.card)
+            .padding(SunupTheme.spacing.md)
+            .semantics(mergeDescendants = true) {},
+        verticalArrangement = Arrangement.spacedBy(SunupTheme.spacing.xs),
+    ) {
+        Text(title, style = SunupTheme.typography.title, color = colors.ink)
+        if (summary == null) return@Column
+        SideFact(summary.decks, if (summary.decks == 1) "deck" else "decks")
+        if (summary.cards > 0) SideFact(summary.cards, if (summary.cards == 1) "card" else "cards")
+        SideFact(summary.alarms, if (summary.alarms == 1) "alarm" else "alarms")
+        SideFact(summary.streak, if (summary.streak == 1) "day streak" else "days streak")
+    }
+}
+
+@Composable
+private fun SideFact(number: Int, words: String) {
+    Text("$number $words", style = SunupTheme.typography.bodySmall, color = SunupTheme.colors.inkMuted)
 }
 
 @Composable
@@ -303,6 +389,26 @@ private fun Problem(text: String) {
             .padding(SunupTheme.spacing.md)
             .semantics { liveRegion = LiveRegionMode.Polite },
     )
+}
+
+/** "Keep this phone's" deletes the backup from the old phone, so it asks first. */
+@Composable
+private fun KeepThisPhoneSheet(state: RestoreState, onAction: (RestoreAction) -> Unit) {
+    val colors = SunupTheme.colors
+    SunupSheet(title = "Keep this phone's?", onDismiss = { onAction(RestoreAction.OnCancelKeep) }) {
+        Text(
+            "This deletes the backup from your old phone: its decks, alarms and streak. This phone's are backed up instead. This can't be undone.",
+            style = SunupTheme.typography.body,
+            color = colors.inkMuted,
+        )
+        SunupButton(
+            text = if (state.busy) "Deleting…" else "Delete the backup",
+            onClick = { onAction(RestoreAction.OnConfirmKeep) },
+            style = SunupButtonStyle.Danger,
+            enabled = !state.busy,
+        )
+        SunupTextButton(text = "Cancel", onClick = { close { onAction(RestoreAction.OnCancelKeep) } })
+    }
 }
 
 /** Start fresh deletes the old phone's backup, so it asks first. */

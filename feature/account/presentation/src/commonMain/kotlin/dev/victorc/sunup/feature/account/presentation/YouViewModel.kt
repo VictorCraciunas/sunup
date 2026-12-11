@@ -64,6 +64,9 @@ sealed interface YouEvent {
     data object EditProfile : YouEvent
     data object OpenPrivacy : YouEvent
     data object Close : YouEvent
+
+    /** "Backup is paused" → "Choose": "Which one do you want to keep?". */
+    data object OpenBackupChoice : YouEvent
 }
 
 /** "You" (mockup M4): the profile, sign out, delete my account. */
@@ -93,8 +96,13 @@ class YouViewModel(
         when (action) {
             YouAction.OnEdit -> send(YouEvent.EditProfile)
             YouAction.OnPrivacy -> send(YouEvent.OpenPrivacy)
-            // The card follows the repository's state by itself.
-            YouAction.OnBackUpNow -> viewModelScope.launch { backup.backUpNow() }
+            // Paused until the choice: its button opens it instead.
+            YouAction.OnBackUpNow -> if (backup.state.value == BackupState.ChoicePending) {
+                send(YouEvent.OpenBackupChoice)
+            } else {
+                // The card follows the repository's state by itself.
+                viewModelScope.launch { backup.backUpNow() }
+            }
             YouAction.OnBack -> send(YouEvent.Close)
             YouAction.OnSignOut -> signOut()
             // Asks first: nothing is deleted until the panel's button.

@@ -17,6 +17,12 @@ sealed interface BackupState {
 
     /** The last try failed; it is tried again the next time the app is opened (and by "Try again"). */
     data class Waiting(val lastBackupAt: Long?, val reason: BackupError) : BackupState
+
+    /**
+     * Signed in to an account whose backup came from another phone: nothing is sent until the
+     * person picks "Use my backup" or "Keep this phone's", so the two never mix.
+     */
+    data object ChoicePending : BackupState
 }
 
 /**

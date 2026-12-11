@@ -15,6 +15,10 @@ import kotlinx.coroutines.flow.Flow
 
 @Dao
 interface DeckDao {
+    /** "Use my backup": this phone's own rows go before the backup's are written. */
+    @Query("DELETE FROM decks")
+    suspend fun deleteAll()
+
     @Upsert
     suspend fun upsert(deck: DeckEntity)
 
@@ -37,6 +41,10 @@ interface DeckDao {
 
 @Dao
 interface NoteDao {
+    /** "Use my backup": this phone's own rows go before the backup's are written. */
+    @Query("DELETE FROM notes")
+    suspend fun deleteAll()
+
     @Upsert
     suspend fun upsert(note: NoteEntity)
 
@@ -85,6 +93,10 @@ data class DeckCardCount(val deckId: String, val cards: Int)
 
 @Dao
 interface ReviewStateDao {
+    /** "Use my backup": this phone's own rows go before the backup's are written. */
+    @Query("DELETE FROM review_states")
+    suspend fun deleteAll()
+
     @Upsert
     suspend fun upsert(state: ReviewStateEntity)
 
@@ -135,6 +147,10 @@ interface ReviewStateDao {
 
 @Dao
 interface ReviewLogDao {
+    /** "Use my backup": this phone's own rows go before the backup's are written. */
+    @Query("DELETE FROM review_log")
+    suspend fun deleteAll()
+
     @Insert
     suspend fun insert(entry: ReviewLogEntity)
 
@@ -177,6 +193,10 @@ interface AlarmDao {
 
 @Dao
 interface WakeSessionDao {
+    /** "Use my backup": this phone's own rows go before the backup's are written. */
+    @Query("DELETE FROM wake_sessions")
+    suspend fun deleteAll()
+
     @Upsert
     suspend fun upsert(session: WakeSessionEntity)
 
