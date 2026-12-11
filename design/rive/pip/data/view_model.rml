@@ -1,0 +1,31 @@
+<Rive version="1" kind="fragment">
+    <!--
+        What the app sets:
+          mood       sleepy | awake | happy   Pip's resting face and loop. sleepy -> awake plays the wake-up.
+          correct    trigger                   a happy jump with sparkles
+          wrong      trigger                   a soft wince and a sweat drop
+          celebrate  trigger                   a big jump and spin (streaks, milestones)
+          poke       trigger                   a giggly wobble; tapping Pip fires it too
+    -->
+    <DataEnumCustom name="PipMood" id="0:500">
+        <DataEnumValue key="sleepy" value="Sleepy" id="0:501"/>
+        <DataEnumValue key="awake" value="Awake" id="0:502"/>
+        <DataEnumValue key="happy" value="Happy" id="0:503"/>
+    </DataEnumCustom>
+
+    <ViewModel defaultInstanceId="0:520" name="Pip" id="0:510">
+        <ViewModelPropertyEnumCustom enumId="0:500" name="mood" id="0:511"/>
+        <ViewModelPropertyTrigger name="correct" id="0:512"/>
+        <ViewModelPropertyTrigger name="wrong" id="0:513"/>
+        <ViewModelPropertyTrigger name="celebrate" id="0:514"/>
+        <ViewModelPropertyTrigger name="poke" id="0:515"/>
+
+        <ViewModelInstance exports="true" name="Default" id="0:520">
+            <ViewModelInstanceEnum propertyValue="0:502" viewModelPropertyId="0:511"/>
+            <ViewModelInstanceTrigger viewModelPropertyId="0:512"/>
+            <ViewModelInstanceTrigger viewModelPropertyId="0:513"/>
+            <ViewModelInstanceTrigger viewModelPropertyId="0:514"/>
+            <ViewModelInstanceTrigger viewModelPropertyId="0:515"/>
+        </ViewModelInstance>
+    </ViewModel>
+</Rive>

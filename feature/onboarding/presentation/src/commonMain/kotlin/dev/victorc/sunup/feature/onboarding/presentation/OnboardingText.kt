@@ -37,6 +37,37 @@ internal fun LearnGoal.subtitle(): String = when (this) {
     LearnGoal.MATH -> "Keep your brain sharp"
 }
 
+/** What Pip says when this is picked (mockup Q2). */
+internal fun LearnGoal.cheer(): String = when (this) {
+    LearnGoal.GEOGRAPHY -> "Ooh, maps! I love maps."
+    LearnGoal.OWN_CARDS -> "Your own cards, nice!"
+    LearnGoal.MATH -> "Brain gym at sunrise!"
+}
+
+/**
+ * The sky behind Pip on the rise-time screen (mockup Q3), from the time picked: night, first
+ * light, sunrise or bright morning. [sink] is how far Pip is behind the hill (1 = his height),
+ * [stars] how much the stars show.
+ */
+internal enum class SkyStage(val label: String, val sink: Float, val stars: Float) {
+    NIGHT("Night", 0.8f, 1f),
+    BEFORE_SUNRISE("Before sunrise", 0.8f, 1f),
+    FIRST_LIGHT("First light", 0.45f, 0.5f),
+    SUNRISE("Sunrise", 0.12f, 0f),
+    BRIGHT("Bright morning", 0f, 0f),
+}
+
+internal fun skyStage(hour: Int, minute: Int): SkyStage {
+    val m = hour * 60 + minute
+    return when {
+        m >= 20 * 60 -> SkyStage.NIGHT
+        m < 5 * 60 + 30 -> SkyStage.BEFORE_SUNRISE
+        m < 6 * 60 + 30 -> SkyStage.FIRST_LIGHT
+        m < 7 * 60 + 30 -> SkyStage.SUNRISE
+        else -> SkyStage.BRIGHT
+    }
+}
+
 internal fun WakeMode.title(): String = when (this) {
     WakeMode.GENTLE -> "Gentle"
     WakeMode.NORMAL -> "Normal"

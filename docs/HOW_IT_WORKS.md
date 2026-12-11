@@ -4,16 +4,16 @@ The current rules of the app, in plain words. Keep this in sync with the code: w
 
 ## First run
 
-The first time the app opens (nothing saved yet says it's done), it shows six screens before anything else. Back goes one screen back.
+The first time the app opens (nothing saved yet says it's done), it shows seven screens before anything else. Back goes one screen back. Pip on these screens is the new, animated Pip (mockup row Q); with reduced motion he holds still and only his face changes.
 
-1. **Welcome**: Pip, "Good morning!", **Get started**, and **I already have an account** ("Signing in brings back your decks, alarms and streak."), which leads to restore instead of the screens below (see Account).
-2. **What should we wake up with?** (pick one to continue):
+1. **Welcome**: Pip pops up from behind a hill in a dawn sky and waves, "Good morning!" types itself in, then **Get started**, and **I already have an account** ("Signing in brings back your decks, alarms and streak."), which leads to restore instead of the screens below (see Account).
+2. **What should we wake up with?** (pick one to continue; picking one makes Pip cheer and answer, and Continue wakes up):
    - **World geography**: pick a region to start with (Europe by default). Finishing adds that map pack, and the first alarm uses it.
    - **My own cards**: after the last screen, the Decks tab opens to make or import a deck. The alarm uses the first deck (Quick math until there is one).
    - **Quick mental math**: no deck; the alarm uses Quick math (or the first deck, once one exists).
-3. **When should I wake you?**: time (hours by 1, minutes by 5, tap to type) and repeat days (Monday to Friday by default; none = once).
-4. **This is for you**: no ads while you wake up; one card stops the alarm; a gentle check makes sure you stay up. **I'm doing this for me**, then **Let's go**.
-5. **Let's make sure I can wake you** (mockup C1): one row per thing this phone has to allow, each with **Allow** (or **Show me**) until it's **Done**, and "N of M ready". The rows are checked again whenever the user comes back to the app.
+3. **When should I wake you?**: time (hours by 1, minutes by 5, tap to type) and repeat days (Monday to Friday by default; none = once). The sky above follows the time: night (from 20:00), before sunrise (to 05:30) and first light (to 06:30) with stars and a sleepy Pip low behind the hill; sunrise (to 07:30) and bright morning with Pip up and awake (moving later wakes him up).
+4. **This is for you**: no ads while you wake up; one card stops the alarm; a gentle check makes sure you stay up. **Hold to promise**: press and hold the round button for about 1.6 seconds (a ring fills and Pip stretches up; letting go early drains it). When it's full the phone buzzes, Pip celebrates with confetti, and **Let's go** appears. Screen readers get a plain "Promise" action.
+5. **Let's make sure I can wake you** (mockup C1): one row per thing this phone has to allow, each with **Allow** (or **Show me**) until it's **Done**, and "N of M ready" with a green bar. Pip cheers each time one more row is done, and is happy once all are. The rows are checked again whenever the user comes back to the app.
    - **Notifications**: the system prompt the first time; after that, the app's notification settings.
    - **Exact alarms** (Android 12+): the "Alarms & reminders" setting. Android 13+ allows it for alarm clocks by itself.
    - **Show over lock screen** (Android 14+): the full-screen setting, so the card opens when it rings.
@@ -21,7 +21,8 @@ The first time the app opens (nothing saved yet says it's done), it shows six sc
    - **Autostart** (Xiaomi, Redmi, Poco, Samsung, Oppo, Realme, OnePlus, Vivo, Huawei, Honor only): opens the maker's screen, or Sunup's app info if it moved, with a hint of what to switch on. Android can't check this one, so it counts as done once opened.
    - **Try a test alarm**: rings softly in 10 seconds (it needs Exact alarms). It plays as Gentle: one card stops it, no wake-up check, nothing saved except that card's review.
    - **Continue** always works, even with rows not done.
-6. **How hard is it to get you up?** (mockup C2): Gentle, Normal (Recommended) or Heavy sleeper, with "Your morning" step by step. **Set my 07:00 alarm** saves the first alarm (the chosen time, days and mode, no label), remembers that onboarding is done, and opens Home (or the Decks tab, for My own cards). If exact alarms aren't allowed it says so and stays.
+6. **How hard is it to get you up?** (mockup C2): Gentle, Normal (Recommended) or Heavy sleeper, with "Your morning" step by step. **Set my 07:00 alarm** saves the first alarm (the chosen time, days and mode, no label), remembers that onboarding is done, and opens All set. If exact alarms aren't allowed it says so and stays.
+7. **You're all set!** (mockup Q6): Pip celebrates, the alarm card flies into place and switches on, "See you at 07:00". **Go to Home** (or **Make my first cards**, which opens the Decks tab, for My own cards) ends onboarding; so does Back, since the alarm is already saved.
 
 Onboarding shows again only if the app's data is cleared. If remembering "done" fails, it shows again next time (the alarm is already set).
 

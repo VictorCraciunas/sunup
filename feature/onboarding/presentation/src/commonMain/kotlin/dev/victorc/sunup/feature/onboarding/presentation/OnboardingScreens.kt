@@ -1,5 +1,10 @@
 package dev.victorc.sunup.feature.onboarding.presentation
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -10,22 +15,31 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.backhandler.BackHandler
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
-import dev.victorc.sunup.core.designsystem.components.Pip
 import dev.victorc.sunup.core.designsystem.components.PipMood
 import dev.victorc.sunup.core.designsystem.components.SunupButton
 import dev.victorc.sunup.core.designsystem.components.SunupButtonStyle
@@ -35,26 +49,48 @@ import dev.victorc.sunup.core.designsystem.components.SunupRaised
 import dev.victorc.sunup.core.designsystem.components.SunupStepper
 import dev.victorc.sunup.core.designsystem.components.SunupTextButton
 import dev.victorc.sunup.core.designsystem.components.SunupTimeSheet
-import dev.victorc.sunup.core.designsystem.motion.bob
+import dev.victorc.sunup.core.designsystem.components.pip.AnimatedPip
+import dev.victorc.sunup.core.designsystem.components.pip.PipReaction
+import dev.victorc.sunup.core.designsystem.components.pip.rememberPipState
+import dev.victorc.sunup.core.designsystem.motion.reduceMotion
 import dev.victorc.sunup.core.designsystem.motion.riseIn
 import dev.victorc.sunup.core.designsystem.motion.wobbleWhenOn
 import dev.victorc.sunup.core.designsystem.theme.SunupTheme
 import dev.victorc.sunup.core.domain.learning.GeoRegion
 import dev.victorc.sunup.core.domain.wakeup.WakeMode
+import kotlinx.coroutines.delay
 
 // TODO(M4): move user-facing text to string resources once localization is set up.
 
 /** How far along each screen is, for the progress bar. */
-private const val STEPS = 5f
+private const val STEPS = ONBOARDING_STEPS
 
-/** Mockup 1, with "I already have an account" (mockup M7) for a new phone. */
+/**
+ * Mockup 1 with motion (mockup Q1), and "I already have an account" (mockup M7) for a new phone:
+ * Pip pops up from behind the hill and waves, "Good morning!" types itself, the rest rises in.
+ */
 @Composable
 internal fun WelcomeScreen(onStart: () -> Unit, onHaveAccount: () -> Unit) {
     val colors = SunupTheme.colors
+    val spacing = SunupTheme.spacing
+    val still = reduceMotion()
+    var mood by remember { mutableStateOf(PipMood.AWAKE) }
+    /** 1 = hidden behind the hill, 0 = up. */
+    val hidden = remember { Animatable(if (still) 0f else 1f) }
+    LaunchedEffect(Unit) {
+        if (!still) {
+            delay(250)
+            hidden.animateTo(0f, spring(dampingRatio = 0.55f, stiffness = Spring.StiffnessLow))
+        }
+        mood = PipMood.HAPPY // a wave, arms up
+        delay(1700)
+        mood = PipMood.AWAKE
+    }
+    val pipSize = SunupTheme.sizes.pipHero * 1.15f
+
     OnboardingFrame(
         progress = null,
         onBack = {},
-        centered = true,
         bottom = {
             SunupButton(text = "Get started", onClick = onStart, modifier = Modifier.riseIn(3))
             SunupTextButton(text = "I already have an account", onClick = onHaveAccount, modifier = Modifier.riseIn(4))
@@ -72,10 +108,20 @@ internal fun WelcomeScreen(onStart: () -> Unit, onHaveAccount: () -> Unit) {
         Column(
             modifier = Modifier.fillMaxWidth(),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(SunupTheme.spacing.lg),
+            verticalArrangement = Arrangement.spacedBy(spacing.lg),
         ) {
-            Bubble("Good morning!", Modifier.riseIn(0))
-            Pip(mood = PipMood.AWAKE, size = SunupTheme.sizes.pipHero, modifier = Modifier.bob(), contentDescription = "Pip, a smiling sun")
+            SkyScene(sky = colors.dawn) {
+                TypingBubble("Good morning!", Modifier.align(Alignment.TopCenter).padding(top = spacing.lg), delayMillis = 1000)
+                AnimatedPip(
+                    mood = mood,
+                    size = pipSize,
+                    contentDescription = "Pip, a smiling sun",
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .padding(bottom = spacing.md)
+                        .graphicsLayer { translationY = hidden.value * pipSize.toPx() },
+                )
+            }
             Text(
                 "sunup",
                 style = SunupTheme.typography.display,
@@ -93,22 +139,36 @@ internal fun WelcomeScreen(onStart: () -> Unit, onHaveAccount: () -> Unit) {
     }
 }
 
-/** Mockup 2, with the choices the app has today. */
+/**
+ * Mockup 2 with motion (mockup Q2), with the choices the app has today: picking one makes Pip
+ * cheer and answer, and Continue wakes up with a squash.
+ */
 @Composable
 internal fun GoalScreen(state: OnboardingState, onAction: (OnboardingAction) -> Unit, onBack: () -> Unit, onContinue: () -> Unit) {
     val colors = SunupTheme.colors
+    val pip = rememberPipState()
     OnboardingFrame(
         progress = 1 / STEPS,
         onBack = onBack,
-        bottom = { SunupButton(text = "Continue", onClick = onContinue, enabled = state.goal != null) },
+        bottom = {
+            SunupButton(
+                text = "Continue",
+                onClick = onContinue,
+                enabled = state.goal != null,
+                modifier = Modifier.wobbleWhenOn(state.goal != null),
+            )
+        },
     ) {
-        PipSays("What should we wake up with?")
+        PipSays(state.goal?.cheer() ?: "What should we wake up with?", state = pip)
         LearnGoal.entries.forEachIndexed { index, goal ->
             ChoiceCard(
                 title = goal.title(),
                 subtitle = goal.subtitle(),
                 selected = state.goal == goal,
-                onClick = { onAction(OnboardingAction.OnPickGoal(goal)) },
+                onClick = {
+                    if (state.goal != goal) pip.react(PipReaction.CORRECT)
+                    onAction(OnboardingAction.OnPickGoal(goal))
+                },
                 modifier = Modifier.riseIn(index + 1),
                 icon = {
                     when (goal) {
@@ -139,18 +199,71 @@ internal fun GoalScreen(state: OnboardingState, onAction: (OnboardingAction) -> 
     }
 }
 
-/** Mockup 3, without "cards each morning" (the wake-up mode decides that). */
+/**
+ * Mockup 3 with motion (mockup Q3), without "cards each morning" (the wake-up mode decides
+ * that): the sky follows the time picked, and Pip rises with it (and wakes up as it gets later).
+ */
 @Composable
 internal fun TimeScreen(state: OnboardingState, onAction: (OnboardingAction) -> Unit, onBack: () -> Unit, onContinue: () -> Unit) {
     val colors = SunupTheme.colors
+    val spacing = SunupTheme.spacing
+    val still = reduceMotion()
     var pickingTime by rememberSaveable { mutableStateOf(false) }
+    val stage = skyStage(state.hour, state.minute)
+    val sink by animateFloatAsState(
+        targetValue = stage.sink,
+        animationSpec = if (still) snap() else spring(dampingRatio = 0.6f, stiffness = Spring.StiffnessLow),
+        label = "sink",
+    )
+    val pipSize = SunupTheme.sizes.pipHero
 
     OnboardingFrame(
         progress = 2 / STEPS,
         onBack = onBack,
         bottom = { SunupButton(text = "Continue", onClick = onContinue) },
     ) {
-        PipSays("When should I wake you?")
+        SkyScene(
+            sky = when (stage) {
+                SkyStage.NIGHT, SkyStage.BEFORE_SUNRISE -> colors.nightBackground
+                SkyStage.FIRST_LIGHT -> colors.firstLight
+                SkyStage.SUNRISE -> colors.dawn
+                SkyStage.BRIGHT -> colors.daySky
+            },
+            starsAlpha = stage.stars,
+            clouds = stage == SkyStage.SUNRISE || stage == SkyStage.BRIGHT,
+            height = SunupTheme.sizes.skyScene * 0.8f,
+        ) {
+            Text(
+                stage.label.uppercase(),
+                style = SunupTheme.typography.label,
+                color = when (stage) {
+                    SkyStage.NIGHT, SkyStage.BEFORE_SUNRISE, SkyStage.FIRST_LIGHT -> colors.onNightMuted
+                    SkyStage.SUNRISE -> colors.onSunSoft
+                    SkyStage.BRIGHT -> colors.indigo
+                },
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .padding(spacing.lg),
+            )
+            AnimatedPip(
+                mood = when (stage) {
+                    SkyStage.NIGHT, SkyStage.BEFORE_SUNRISE, SkyStage.FIRST_LIGHT -> PipMood.SLEEPY
+                    SkyStage.SUNRISE -> PipMood.AWAKE
+                    SkyStage.BRIGHT -> PipMood.HAPPY
+                },
+                size = pipSize,
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(bottom = spacing.sm)
+                    .graphicsLayer { translationY = sink * pipSize.toPx() },
+            )
+        }
+        Text(
+            "When should I wake you?",
+            style = SunupTheme.typography.headline,
+            color = colors.ink,
+            modifier = Modifier.semantics { heading() },
+        )
         SunupRaised(
             face = colors.surface,
             edge = colors.border,
@@ -209,10 +322,16 @@ internal fun TimeScreen(state: OnboardingState, onAction: (OnboardingAction) -> 
     }
 }
 
-/** Mockup 4, with promises the app keeps today. */
+/**
+ * Mockup 4 with motion (mockup Q4), with promises the app keeps today: press and hold to
+ * promise. A ring fills while it's held and Pip stretches up with it; when it's full he
+ * celebrates, with confetti, and "Let's go" appears.
+ */
 @Composable
 internal fun PromiseScreen(state: OnboardingState, onAction: (OnboardingAction) -> Unit, onBack: () -> Unit, onContinue: () -> Unit) {
     val colors = SunupTheme.colors
+    val pip = rememberPipState()
+    var hold by remember { mutableFloatStateOf(0f) }
     OnboardingFrame(
         progress = 3 / STEPS,
         onBack = onBack,
@@ -229,7 +348,18 @@ internal fun PromiseScreen(state: OnboardingState, onAction: (OnboardingAction) 
                 )
                 SunupButton(text = "Let's go", onClick = onContinue, modifier = Modifier.riseIn(1))
             } else {
-                NightButton(text = "I'm doing this for me", onClick = { onAction(OnboardingAction.OnPromise) })
+                HoldButton(
+                    label = "Hold to promise",
+                    doneLabel = "Promised!",
+                    done = false,
+                    onProgress = { hold = it },
+                    onDone = {
+                        pip.react(PipReaction.CELEBRATE)
+                        onAction(OnboardingAction.OnPromise)
+                    },
+                    modifier = Modifier.align(Alignment.CenterHorizontally),
+                )
+                Hint("Press and hold: I'm doing this for me.")
             }
         },
     ) {
@@ -239,12 +369,17 @@ internal fun PromiseScreen(state: OnboardingState, onAction: (OnboardingAction) 
             verticalArrangement = Arrangement.spacedBy(SunupTheme.spacing.md),
         ) {
             Bubble("Mornings are for you, not for the snooze button.")
-            Pip(
+            AnimatedPip(
                 mood = if (state.promised) PipMood.HAPPY else PipMood.AWAKE,
-                size = SunupTheme.sizes.pipHero,
-                modifier = Modifier
-                    .bob()
-                    .wobbleWhenOn(state.promised),
+                state = pip,
+                size = SunupTheme.sizes.pipHero * 1.15f,
+                modifier = Modifier.graphicsLayer {
+                    // Stretching up while the promise is held; back to normal once it's made.
+                    val stretch = if (state.promised) 0f else hold
+                    scaleX = 1f - stretch * 0.06f
+                    scaleY = 1f + stretch * 0.12f
+                    transformOrigin = TransformOrigin(0.5f, 0.9f)
+                },
             )
             Text(
                 "This is for you",
@@ -273,6 +408,14 @@ internal fun PermissionsScreen(
     val spacing = SunupTheme.spacing
     val phone = rememberPhonePermissions()
     val ready = phone.needed.count { it in phone.granted }
+    val allReady = ready == phone.needed.size
+    // Mockup Q5: Pip cheers each time one more row is done.
+    val pip = rememberPipState()
+    var lastReady by remember { mutableIntStateOf(ready) }
+    LaunchedEffect(ready) {
+        if (ready > lastReady) pip.react(PipReaction.CORRECT)
+        lastReady = ready
+    }
 
     OnboardingFrame(
         progress = progress,
@@ -293,7 +436,11 @@ internal fun PermissionsScreen(
         },
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(spacing.md)) {
-            Pip(mood = PipMood.AWAKE, size = SunupTheme.sizes.pipHero / 1.8f)
+            AnimatedPip(
+                mood = if (allReady) PipMood.HAPPY else PipMood.AWAKE,
+                state = pip,
+                size = SunupTheme.sizes.pipHero / 1.5f,
+            )
             Column(verticalArrangement = Arrangement.spacedBy(spacing.xs)) {
                 Text(
                     "Let's make sure I can wake you",
@@ -311,6 +458,13 @@ internal fun PermissionsScreen(
                     color = colors.inkMuted,
                     modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
                 )
+                if (phone.needed.isNotEmpty()) {
+                    ProgressBar(
+                        progress = ready.toFloat() / phone.needed.size,
+                        modifier = Modifier.fillMaxWidth(),
+                        fill = colors.correct,
+                    )
+                }
             }
         }
 
@@ -384,6 +538,100 @@ internal fun ModeScreen(state: OnboardingState, onAction: (OnboardingAction) -> 
                 }
             }
             Hint("You can change this for each alarm.")
+        }
+    }
+}
+
+/**
+ * Mockup Q6, after the first alarm is saved: Pip celebrates, the alarm card flies into place
+ * and switches on. Its button (or Back: the alarm is already saved) ends onboarding.
+ */
+@Suppress("DEPRECATION") // BackHandler: the one that exists on Android and iOS in this Compose version.
+@OptIn(ExperimentalComposeUiApi::class)
+@Composable
+internal fun AllSetScreen(state: OnboardingState, onAction: (OnboardingAction) -> Unit) {
+    val colors = SunupTheme.colors
+    val spacing = SunupTheme.spacing
+    val still = reduceMotion()
+    val time = "${state.hour.toString().padStart(2, '0')}:${state.minute.toString().padStart(2, '0')}"
+    val pip = rememberPipState(PipMood.HAPPY)
+    /** 0 = far away up and to the right, 1 = landed. */
+    val landed = remember { Animatable(if (still) 1f else 0f) }
+    var switchedOn by remember { mutableStateOf(still) }
+    LaunchedEffect(Unit) {
+        delay(350)
+        pip.react(PipReaction.CELEBRATE)
+        if (!still) {
+            delay(150)
+            landed.animateTo(1f, spring(dampingRatio = 0.62f, stiffness = Spring.StiffnessLow))
+        }
+        delay(250)
+        switchedOn = true
+    }
+    BackHandler { onAction(OnboardingAction.OnDone) }
+
+    OnboardingFrame(
+        progress = null,
+        onBack = {},
+        centered = true,
+        bottom = {
+            SunupButton(
+                text = if (state.goal == LearnGoal.OWN_CARDS) "Make my first cards" else "Go to Home",
+                onClick = { onAction(OnboardingAction.OnDone) },
+                modifier = Modifier.riseIn(4),
+            )
+        },
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(spacing.md),
+        ) {
+            AnimatedPip(mood = PipMood.HAPPY, state = pip, size = SunupTheme.sizes.pipHero * 1.3f, contentDescription = "Pip, celebrating")
+            Text(
+                "You're all set!",
+                style = SunupTheme.typography.headline,
+                color = colors.ink,
+                modifier = Modifier.riseIn(1).semantics { heading() },
+            )
+            Text(
+                "See you at $time. I'll bring your first card.",
+                style = SunupTheme.typography.title,
+                color = colors.inkMuted,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.riseIn(2),
+            )
+        }
+        SunupRaised(
+            face = colors.surface,
+            edge = colors.border,
+            outline = colors.border,
+            contentPadding = PaddingValues(spacing.lg),
+            modifier = Modifier
+                .fillMaxWidth()
+                .graphicsLayer {
+                    val away = 1f - landed.value
+                    translationX = away * size.width * 0.35f
+                    translationY = -away * size.height * 3f
+                    rotationZ = away * 18f
+                    val scale = 0.4f + 0.6f * landed.value
+                    scaleX = scale
+                    scaleY = scale
+                    alpha = (landed.value * 1.6f).coerceIn(0f, 1f)
+                },
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(spacing.md)) {
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(spacing.xs)) {
+                    Text("YOUR FIRST ALARM", style = SunupTheme.typography.label, color = colors.onSunSoft)
+                    Text(time, style = SunupTheme.typography.clock, color = colors.ink)
+                    Text("${daysText(state.days)} · ${state.mode.title()}", style = SunupTheme.typography.bodySmall, color = colors.inkMuted)
+                }
+                Switch(
+                    checked = switchedOn,
+                    onCheckedChange = null,
+                    modifier = Modifier.semantics { contentDescription = "Alarm on" },
+                )
+            }
         }
     }
 }
@@ -464,24 +712,6 @@ private fun RegionChip(title: String, on: Boolean, onClick: () -> Unit) {
             .semantics { selected = on },
     ) {
         Text(title, style = SunupTheme.typography.body, color = if (on) colors.onIndigo else colors.ink)
-    }
-}
-
-/** The indigo "night" button from the promise mockup. */
-@Composable
-private fun NightButton(text: String, onClick: () -> Unit) {
-    val colors = SunupTheme.colors
-    SunupRaised(
-        face = colors.indigo,
-        edge = colors.indigoShadow,
-        shape = SunupTheme.shapes.button,
-        onClick = onClick,
-        contentAlignment = Alignment.Center,
-        modifier = Modifier
-            .fillMaxWidth()
-            .heightIn(min = SunupTheme.sizes.buttonHeight),
-    ) {
-        Text(text.uppercase(), style = SunupTheme.typography.button, color = colors.onIndigo)
     }
 }
 

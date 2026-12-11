@@ -21,6 +21,25 @@ data class SunupColors(
     val onSunSoft: Color = Color(0xFF8A4B00),
     val cheek: Color = Color(0xFFFF8A6B),
 
+    // The animated Pip (components/pip), from the character sheet: scalloped edge, round face.
+    val pipRays: Color = Color(0xFFFFB62F),
+    val pipOutline: Color = Color(0xFFD08508),
+    val pipFace: Color = Color(0xFFFFC542),
+    /** The darker crescent at the bottom of the face. */
+    val pipFaceShade: Color = Color(0xFFFAAD35),
+    /** The glossy shine on the face, see-through. */
+    val pipShine: Color = Color(0x99FFF4CC),
+    val pipCheek: Color = Color(0xFFFB8D68),
+    /** Eyes, mouths and brows. */
+    val pipFeature: Color = Color(0xFF2A1E2A),
+    val pipEyeRim: Color = Color(0xFF1A1424),
+    val pipIris: Color = Color(0xFF2D273D),
+    val pipTongue: Color = Color(0xFFFB906E),
+    val pipSweat: Color = Color(0xFFDDEFFA),
+    /** Sparkles, Zs and some confetti. */
+    val pipSparkle: Color = Color(0xFF7C7ED4),
+    val pipConfetti: Color = Color(0xFFF48A7A),
+
     // Secondary brand color
     val indigo: Color = Color(0xFF3B3F9E),
     val indigoShadow: Color = Color(0xFF252870),

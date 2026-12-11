@@ -36,13 +36,17 @@ private data object PermissionsStep
 @Serializable
 private data object ModeStep
 
+@Serializable
+private data object AllSetStep
+
 /** "I already have an account", after sign-in: find the backup and restore it. */
 @Serializable
 data object RestoreRoute
 
 /**
- * Welcome → what to learn → rise time → promise → permissions → wake-up mode. Back goes one
- * screen back. All screens share one [OnboardingViewModel], kept for as long as the flow is open.
+ * Welcome → what to learn → rise time → promise → permissions → wake-up mode → all set. Back
+ * goes one screen back (on all set it ends onboarding: the alarm is saved). All screens share
+ * one [OnboardingViewModel], kept for as long as the flow is open.
  *
  * @param onHaveAccount "I already have an account": App opens sign-in, then [RestoreRoute]
  * @param onFinished the first alarm is saved; [openDecks] when the user wants to make cards first
@@ -102,15 +106,26 @@ fun NavGraphBuilder.onboardingGraph(
         composable<ModeStep> { entry ->
             val viewModel = entry.onboardingViewModel(navController)
             val state by viewModel.state.collectAsStateWithLifecycle()
-            val finished by rememberUpdatedState(onFinished)
             LaunchedEffect(viewModel) {
                 viewModel.events.collect { event ->
-                    when (event) {
-                        is OnboardingEvent.Finished -> finished(event.openDecks)
+                    if (event is OnboardingEvent.Saved) {
+                        // The alarm is saved: the earlier steps can't be revisited.
+                        navController.from(entry) { navigate(AllSetStep) { popUpTo<WelcomeStep>() } }
                     }
                 }
             }
             ModeScreen(state, viewModel::onAction, onBack = { navController.from(entry) { popBackStack() } })
+        }
+        composable<AllSetStep> { entry ->
+            val viewModel = entry.onboardingViewModel(navController)
+            val state by viewModel.state.collectAsStateWithLifecycle()
+            val finished by rememberUpdatedState(onFinished)
+            LaunchedEffect(viewModel) {
+                viewModel.events.collect { event ->
+                    if (event is OnboardingEvent.Finished) finished(event.openDecks)
+                }
+            }
+            AllSetScreen(state, viewModel::onAction)
         }
     }
 }
